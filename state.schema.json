@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Quoridor Game State v1",
+  "type": "object",
+  "required": ["game_id", "ruleset_version", "board", "mode", "phase", "turn", "players", "walls", "timers"],
+  "properties": {
+    "game_id": { "type": "string" },
+    "ruleset_version": { "type": "integer", "const": 1 },
+
+    "board": {
+      "type": "object",
+      "required": ["size"],
+      "properties": { "size": { "type": "integer", "const": 9 } }
+    },
+
+    "mode": {
+      "type": "object",
+      "required": ["players_count", "seats"],
+      "properties": {
+        "players_count": { "type": "integer", "enum": [2, 4] },
+        "seats": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["N","E","S","W"] }
+        }
+      }
+    },
+
+    "phase": { "type": "string", "enum": ["waiting", "placing", "active", "finished", "aborted"] },
+
+    "turn": {
+      "type": "object",
+      "required": ["seat", "ply"],
+      "properties": {
+        "seat": { "type": "string", "enum": ["N","E","S","W"] },
+        "ply": { "type": "integer", "minimum": 0 }
+      }
+    },
+
+    "players": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["seat", "pawn", "walls_left", "connected"],
+        "properties": {
+          "seat": { "type": "string", "enum": ["N","E","S","W"] },
+          "user_id": { "type": ["string", "null"] },
+          "display_name": { "type": "string" },
+
+          "pawn": {
+            "type": "object",
+            "required": ["status"],
+            "properties": {
+              "status": { "type": "string", "enum": ["offboard", "onboard"] },
+              "pos": {
+                "type": ["object", "null"],
+                "required": ["x","y"],
+                "properties": {
+                  "x": { "type": "integer", "minimum": 0, "maximum": 8 },
+                  "y": { "type": "integer", "minimum": 0, "maximum": 8 }
+                }
+              }
+            }
+          },
+
+          "walls_left": { "type": "integer", "minimum": 0, "maximum": 10 },
+          "connected": { "type": "boolean" },
+          "disconnect_deadline_ms": { "type": ["integer", "null"] }
+        }
+      }
+    },
+
+    "walls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["x","y","o"],
+        "properties": {
+          "x": { "type": "integer", "minimum": 0, "maximum": 7 },
+          "y": { "type": "integer", "minimum": 0, "maximum": 7 },
+          "o": { "type": "string", "enum": ["H","V"] }
+        }
+      }
+    },
+
+    "timers": {
+      "type": "object",
+      "required": ["placement_deadline_ms"],
+      "properties": {
+        "placement_deadline_ms": { "type": ["integer", "null"] },
+        "move_deadline_ms": { "type": ["integer", "null"] }
+      }
+    },
+
+    "result": {
+      "type": ["object", "null"],
+      "properties": {
+        "type": { "type": "string", "enum": ["win", "aborted"] },
+        "winner_seat": { "type": ["string","null"], "enum": ["N","E","S","W", null] },
+        "reason": { "type": "string" }
+      }
+    }
+  }
+}
