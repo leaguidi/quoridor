@@ -205,13 +205,14 @@ def apply_move_pawn(state: GameState, seat: Seat, to: Pos) -> GameState:
     new_players = dict(state.players)
     new_players[seat] = new_player
 
-    new_state = _advance_turn(replace(state, players=new_players))
+    new_state = replace(state, players=new_players)
 
     winner = _check_winner_seat(new_state)
     if winner is not None:
-        new_state = replace(new_state, phase=Phase.FINISHED)
+        # Game over: record the winner and keep the turn on the winning seat.
+        return replace(new_state, phase=Phase.FINISHED, winner=winner)
 
-    return new_state
+    return _advance_turn(new_state)
 
 def apply_action(state: GameState, seat: Seat, action: Action) -> GameState:
     if isinstance(action, PlacePawn):

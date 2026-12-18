@@ -21,3 +21,4 @@ class GameState:
     seats: List[Seat]
     players: Dict[Seat, PlayerState]
     walls: List[Wall]
+    winner: Optional[Seat] = None

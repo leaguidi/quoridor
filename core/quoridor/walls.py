@@ -14,7 +14,17 @@ def wall_key(w: Wall) -> Tuple[int, int, str]:
     return (w.x, w.y, w.o)
 
 def wall_overlaps(w: Wall, walls_set: Set[Tuple[int, int, str]]) -> bool:
-    return wall_key(w) in walls_set
+    """
+    Walls are 2 cells long, so a wall also overlaps the parallel walls shifted
+    by one along its own axis (they would share a segment):
+      H(x,y) overlaps H(x-1,y), H(x,y), H(x+1,y)
+      V(x,y) overlaps V(x,y-1), V(x,y), V(x,y+1)
+    """
+    if w.o == "H":
+        cands = ((w.x - 1, w.y), (w.x, w.y), (w.x + 1, w.y))
+    else:
+        cands = ((w.x, w.y - 1), (w.x, w.y), (w.x, w.y + 1))
+    return any((x, y, w.o) in walls_set for x, y in cands)
 
 def wall_crosses(w: Wall, walls_set: Set[Tuple[int, int, str]]) -> bool:
     # Cross happens only when same (x,y) but different orientation.

@@ -48,3 +48,26 @@ def test_wall_cross_rejected():
         assert False, "expected error"
     except ValueError as e:
         assert str(e) == "wall_cross"
+
+def _expect(state, seat, wall, reason):
+    try:
+        apply_place_wall(state, seat, wall)
+        assert False, "expected error"
+    except ValueError as e:
+        assert str(e) == reason
+
+def test_horizontal_walls_sharing_a_segment_overlap():
+    state = apply_place_wall(_activate_with_pawns(initial_state(2)), Seat.N, Wall(3,3,"H"))
+    _expect(state, Seat.S, Wall(2,3,"H"), "wall_overlap")
+    _expect(state, Seat.S, Wall(4,3,"H"), "wall_overlap")
+
+def test_vertical_walls_sharing_a_segment_overlap():
+    state = apply_place_wall(_activate_with_pawns(initial_state(2)), Seat.N, Wall(3,3,"V"))
+    _expect(state, Seat.S, Wall(3,2,"V"), "wall_overlap")
+    _expect(state, Seat.S, Wall(3,4,"V"), "wall_overlap")
+
+def test_adjacent_non_overlapping_walls_allowed():
+    state = apply_place_wall(_activate_with_pawns(initial_state(2)), Seat.N, Wall(3,3,"H"))
+    state = apply_place_wall(state, Seat.S, Wall(5,3,"H"))  # touches end to end, ok
+    state = apply_place_wall(state, Seat.N, Wall(3,4,"H"))  # parallel row below, ok
+    assert len(state.walls) == 3
