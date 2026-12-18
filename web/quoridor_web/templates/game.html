@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ room.tc }} · {{ site_name }}{% endblock %}
+{% block main %}
+<div class="game" id="game" data-id="{{ room.id }}">
+  <div class="board-col">
+    <div class="pbar" id="p-top"><span class="dot"></span><span class="pname"></span><span class="pwalls"></span><span class="clock"></span></div>
+    <div class="board-wrap"><svg id="board" role="img" aria-label="Tablero"></svg></div>
+    <div class="pbar" id="p-bottom"><span class="dot"></span><span class="pname"></span><span class="pwalls"></span><span class="clock"></span></div>
+  </div>
+  <aside class="side panel">
+    <div class="meta"><span class="mono">{{ room.tc }}</span> · {{ category(room.tc) }} · {{ 'pública' if room.public else 'privada' }}</div>
+    <div id="status" class="status">Conectando…</div>
+    {% if can_join %}
+    <form id="join" method="post" action="/g/{{ room.id }}/join" class="join">
+      <input name="name" value="{{ name if name != 'Anónimo' else '' }}" maxlength="20" placeholder="Tu nombre">
+      <button class="btn">Aceptar desafío</button>
+    </form>
+    {% endif %}
+    <div id="share" class="share" hidden>
+      <p>Mandale este link a tu rival:</p>
+      <div class="copy"><input id="share-url" readonly><button class="btn small" id="copy-btn" type="button">Copiar</button></div>
+    </div>
+    <div id="actions" class="actions"></div>
+    <div id="toast" class="toast" hidden></div>
+    <ol id="moves" class="moves"></ol>
+    <p class="hint-text">Para poner una pared: pasá el mouse por el espacio entre casillas y hacé click. En celular: tocá una vez para ver la pared y otra vez para confirmarla.</p>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/board.js"></script>{% endblock %}

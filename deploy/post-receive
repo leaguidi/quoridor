@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Deploy on push to main: checkout, run tests, install, restart.
+set -euo pipefail
+HOME_DIR=/srv/quoridor
+APP_DIR=$HOME_DIR/app
+VENV=$HOME_DIR/venv
+GIT_DIR=$HOME_DIR/repo.git
+
+while read -r _old new ref; do
+  [ "$ref" = "refs/heads/main" ] || { echo "Ignorando $ref (solo se despliega main)"; continue; }
+  echo "==> Deploy $new"
+  git --git-dir="$GIT_DIR" --work-tree="$APP_DIR" checkout -f main
+  echo "==> Instalando"
+  "$VENV/bin/pip" install -q --upgrade "$APP_DIR/core" "$APP_DIR/web"
+  echo "==> Tests"
+  if ! (cd "$APP_DIR/core" && "$VENV/bin/python" -m pytest -q -p no:cacheprovider) \
+     || ! (cd "$APP_DIR/web" && "$VENV/bin/python" -m pytest -q -p no:cacheprovider -W ignore); then
+    echo "!!! Tests fallaron: el servicio NO se reinicia (sigue corriendo la versión anterior en memoria)." >&2
+    exit 1
+  fi
+  echo "==> Reiniciando (las partidas en curso se pierden)"
+  sudo /usr/bin/systemctl restart quoridor
+  echo "==> OK"
+done

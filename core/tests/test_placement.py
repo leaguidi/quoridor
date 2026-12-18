@@ -22,18 +22,18 @@ def test_place_pawn_invalid_edge_rejected():
     assert str(e.value) == "invalid_entry_edge"
 
 
-def test_place_pawn_turn_order_enforced():
+def test_placement_is_simultaneous_any_order():
     state = initial_state(2)
-    with pytest.raises(ValueError) as e:
-        apply_place_pawn(state, Seat.S, Pos(4, 8))
-    assert str(e.value) == "not_your_turn"
+    state = apply_place_pawn(state, Seat.S, Pos(2, 8))  # S may place first
+    assert state.phase == Phase.PLACING
+    state = apply_place_pawn(state, Seat.N, Pos(6, 0))
+    assert state.phase == Phase.ACTIVE
+    assert state.seats[state.turn_index] == Seat.N  # N always moves first
 
 
 def test_place_pawn_cannot_place_twice():
     state = initial_state(2)
     state = apply_place_pawn(state, Seat.N, Pos(4, 0))
-    # Force turn back to N just to test the validator deterministically
-    state = replace(state, turn_index=0)
     with pytest.raises(ValueError) as e:
         apply_place_pawn(state, Seat.N, Pos(3, 0))
     assert str(e.value) == "pawn_already_placed"

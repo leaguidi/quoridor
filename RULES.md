@@ -36,13 +36,24 @@ Transitions:
 
 ## Initial placement (placing phase)
 - At the start of `placing`, all pawns are `offboard`.
-- Each player must perform a `place_pawn` as their first action, placing the pawn on any cell on their entry edge:
+- Placement is **simultaneous and hidden**: every player places their pawn at the same time, in any order, on any cell of their entry edge:
   - `N`: any cell with `y=0`
   - `S`: any cell with `y=8`
   - `W`: any cell with `x=0`
   - `E`: any cell with `x=8`
+- Until everyone has placed, each player only sees their own pawn (others only see *that* a pawn was placed, not where).
+- When the last pawn is placed, all positions are revealed, the phase becomes `active` and the first seat (`N`) moves first.
 - Global placement timer: 20 seconds from the start of `placing`.
 - If the timer expires while any pawn is still offboard, the game is `aborted` with reason `placement_timeout`.
+- TODO (4p): corner cells belong to two entry edges; decide how to resolve two hidden placements on the same corner.
+
+## Clocks
+- Each player has a clock with a base time plus an increment per move (Fischer), e.g. `3+2` = 3 minutes + 2 s per move.
+- Available: `1+0`, `3+0`, `3+2`, `5+0`, `5+3`, `10+0`, `10+5`.
+- Categories by estimated duration `base + 40 × increment`: < 3 min bullet, < 8 min blitz, otherwise rapid.
+- The clock starts when the phase becomes `active`. The server's clock is authoritative.
+- If a player's clock reaches 0 on their turn, they lose (`timeout`). An illegal action costs no time.
+- No increment is added on the winning move.
 
 ## Actions
 On your turn you may do exactly one:
@@ -84,14 +95,18 @@ Wall = `{ x: 0..7, y: 0..7, o: "H"|"V" }`
   - (x,y) ↔ (x+1,y)
   - (x,y+1) ↔ (x+1,y+1)
 
-Overlap: same (x,y,o) already present.
+Overlap: walls are 2 cells long, so a wall overlaps any parallel wall sharing a segment:
+`H(x,y)` overlaps `H(x-1,y)`, `H(x,y)`, `H(x+1,y)`; `V(x,y)` overlaps `V(x,y-1)`, `V(x,y)`, `V(x,y+1)`.
 Cross: `H(x,y)` crosses `V(x,y)`.
 
 ## End of game
 A player wins immediately upon moving onto any cell of their goal edge.
 
+## End reasons
+`goal`, `timeout`, `resign`, `abandon` (claimed after disconnect), `placement_timeout` (aborted).
+
 ## Disconnects
-There is a disconnect grace timer `GRACE_MS` (configurable, e.g. 60s).
+There is a disconnect grace timer `GRACE_MS` (currently 30s).
 - 2p: if a player's grace expires, the opponent may claim a win.
 - 4p: if any player's grace expires, the game is aborted with reason `disconnect_timeout`.
 

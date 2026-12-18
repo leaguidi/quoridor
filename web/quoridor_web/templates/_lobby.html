@@ -1,0 +1,32 @@
+{% set open = manager.open_challenges() %}
+{% set live = manager.live_games() %}
+<h2>Desafíos abiertos</h2>
+{% if open %}
+<table class="list">
+  {% for r in open %}
+  {% set mine = r.seat_of(sid) is not none %}
+  <tr>
+    <td>{% for s, p in r.players.items() %}{{ p.name }}{% endfor %}</td>
+    <td class="mono">{{ r.tc }}</td>
+    <td>{{ category(r.tc) }}</td>
+    <td class="right">
+      {% if mine %}<a class="btn small ghost" href="/g/{{ r.id }}">Tu desafío</a>
+      {% else %}<form method="post" action="/g/{{ r.id }}/join"><button class="btn small">Jugar</button></form>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">No hay desafíos. ¡Creá uno!</p>{% endif %}
+
+<h2>Partidas en juego</h2>
+{% if live %}
+<table class="list">
+  {% for r in live %}
+  <tr>
+    <td>{{ (r.players.values()|map(attribute='name')|join(' vs ')) }}</td>
+    <td class="mono">{{ r.tc }}</td>
+    <td class="right"><a class="btn small ghost" href="/g/{{ r.id }}">Mirar</a></td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">Ninguna por ahora.</p>{% endif %}

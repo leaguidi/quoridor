@@ -22,3 +22,4 @@ class GameState:
     players: Dict[Seat, PlayerState]
     walls: List[Wall]
     winner: Optional[Seat] = None
+    end_reason: Optional[str] = None  # goal | timeout | resign | abandon | placement_timeout

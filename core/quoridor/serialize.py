@@ -36,6 +36,7 @@ def state_to_dict(state: GameState) -> dict:
         },
         "walls": [wall_to_dict(w) for w in state.walls],
         "winner": state.winner.value if state.winner else None,
+        "end_reason": state.end_reason,
     }
 
 def state_from_dict(d: dict) -> GameState:
@@ -59,4 +60,5 @@ def state_from_dict(d: dict) -> GameState:
         players=players,
         walls=[wall_from_dict(w) for w in d["walls"]],
         winner=(Seat(d["winner"]) if d.get("winner") else None),
+        end_reason=d.get("end_reason"),
     )
