@@ -43,7 +43,7 @@ Tests:
 
 ## Deploy
 
-Código en GitHub (`origin`). Servidor: VPS Ubuntu 24.04 (p. ej. Hostinger KVM 1) con Cloudflare Tunnel.
+Código en GitHub (`origin`). Servidor: VPS Debian 13 o Ubuntu 24.04 (p. ej. Hostinger KVM 1) con Cloudflare Tunnel.
 Ver `deploy/setup-server.sh`. Resumen:
 
 ```bash

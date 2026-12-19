@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time setup of a fresh Ubuntu 22.04/24.04 server (x86_64 or ARM).
+# One-time setup of a fresh Debian 12/13 or Ubuntu 22.04/24.04 server (x86_64 or ARM).
 #
 # Two ways to expose the site (MODE):
 #   tunnel (default): Cloudflare Tunnel. No inbound ports, no certificates on the server.
@@ -28,7 +28,7 @@ VENV=$HOME_DIR/venv
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y python3 python3-venv git curl gnupg ufw debian-keyring debian-archive-keyring apt-transport-https
+apt-get install -y python3 python3-venv git curl gnupg sudo ufw debian-keyring debian-archive-keyring
 
 # Caddy (reverse proxy + HTTPS automático) — solo modo caddy
 if [ "$MODE" = "caddy" ] && ! command -v caddy >/dev/null; then
