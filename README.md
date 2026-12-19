@@ -46,8 +46,8 @@ Tests:
 Ver `deploy/setup-server.sh`. Resumen:
 
 ```bash
-scp deploy/setup-server.sh deploy/post-receive root@IP:
-ssh root@IP 'DOMAIN=leaco.ar SSH_PUBKEY="$(cat)" bash setup-server.sh' < ~/.ssh/id_ed25519.pub
+scp deploy/setup-server.sh deploy/post-receive ubuntu@IP:
+ssh ubuntu@IP 'sudo CF_TUNNEL_TOKEN=<token> SSH_PUBKEY="$(cat)" bash setup-server.sh' < ~/.ssh/id_ed25519.pub
 git remote add server quoridor@IP:repo.git
 git push server main     # instala, corre tests y reinicia
 ```
