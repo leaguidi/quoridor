@@ -7,8 +7,8 @@
 #                     Needs CF_TUNNEL_TOKEN (Cloudflare Zero Trust > Networks > Tunnels).
 #   caddy:            classic VPS with public IP, ports 80/443 open, Caddy does HTTPS.
 #
-#   scp deploy/setup-server.sh deploy/post-receive ubuntu@SERVIDOR:
-#   ssh ubuntu@SERVIDOR 'sudo CF_TUNNEL_TOKEN=eyJ... SSH_PUBKEY="$(cat)" bash setup-server.sh' < ~/.ssh/id_ed25519.pub
+#   scp deploy/setup-server.sh deploy/post-receive root@SERVIDOR:   (Hostinger: root; Oracle: ubuntu + sudo)
+#   ssh root@SERVIDOR 'CF_TUNNEL_TOKEN=eyJ... SSH_PUBKEY="$(cat)" bash setup-server.sh' < ~/.ssh/id_ed25519.pub
 #   (modo caddy: sudo MODE=caddy DOMAIN=leaco.ar SSH_PUBKEY=... bash setup-server.sh)
 set -euo pipefail
 
@@ -109,7 +109,24 @@ else
   # Nota Oracle Cloud: su imagen de Ubuntu trae reglas iptables propias; no activamos ufw.
 fi
 
+# SSH solo con llave (sin contraseñas). Se aplica únicamente si root ya tiene una llave
+# cargada, para no dejarte afuera. 00- para ganarle a 50-cloud-init.conf (gana el primero).
+if [ -s /root/.ssh/authorized_keys ] || [ -n "${SUDO_USER:-}" -a -s "$(getent passwd "${SUDO_USER:-x}" | cut -d: -f6)/.ssh/authorized_keys" ]; then
+  cat > /etc/ssh/sshd_config.d/00-hardening.conf <<SSHD
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+SSHD
+  sshd -t && (systemctl reload ssh 2>/dev/null || systemctl reload sshd)
+  echo "SSH: contraseñas desactivadas, solo llave."
+else
+  echo "AVISO: no encontré llave SSH para el administrador; NO desactivo contraseñas." >&2
+fi
+
 echo
 echo "Listo. Desde tu máquina:"
-echo "  git remote add server $APP_USER@<IP-DEL-SERVIDOR>:repo.git"
-echo "  git push server main"
+echo "  # un solo 'git push' sube a GitHub y despliega en el servidor:"
+echo "  git remote set-url --add --push origin git@github.com:leaguidi/quoridor.git"
+echo "  git remote set-url --add --push origin $APP_USER@<IP-DEL-SERVIDOR>:repo.git"
+echo "  git push"

@@ -43,11 +43,17 @@ Tests:
 
 ## Deploy
 
+Código en GitHub (`origin`). Servidor: VPS Ubuntu 24.04 (p. ej. Hostinger KVM 1) con Cloudflare Tunnel.
 Ver `deploy/setup-server.sh`. Resumen:
 
 ```bash
-scp deploy/setup-server.sh deploy/post-receive ubuntu@IP:
-ssh ubuntu@IP 'sudo CF_TUNNEL_TOKEN=<token> SSH_PUBKEY="$(cat)" bash setup-server.sh' < ~/.ssh/id_ed25519.pub
-git remote add server quoridor@IP:repo.git
-git push server main     # instala, corre tests y reinicia
+scp deploy/setup-server.sh deploy/post-receive root@IP:
+ssh root@IP 'CF_TUNNEL_TOKEN=<token> SSH_PUBKEY="$(cat)" bash setup-server.sh' < ~/.ssh/id_ed25519.pub
+
+# un solo `git push` sube a GitHub y despliega (instala, corre tests y reinicia):
+git remote set-url --add --push origin git@github.com:leaguidi/quoridor.git
+git remote set-url --add --push origin quoridor@IP:repo.git
+git push
 ```
+
+El script deja SSH solo con llave (sin contraseñas) si el administrador ya tiene una llave cargada.
