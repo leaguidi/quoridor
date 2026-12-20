@@ -5,14 +5,14 @@
 # - Usuario de sistema `quoridor` (sin shell). La app NO corre como root.
 # - Código en /opt/quoridor/app (dueño root, solo lectura para la app), venv en /opt/quoridor/venv.
 # - systemd: quoridor-web.service, uvicorn en 127.0.0.1:8040, UN solo worker (partidas en memoria).
-# - nginx: sites-available/leaco.ar (leaco.ar + www) con websocket, cert Cloudflare Origin en /etc/nginx/ssl/leaco-ar.*
+# - nginx: sites-available/muros.leaco.ar con websocket, cert Cloudflare Origin (*.leaco.ar) en /etc/nginx/ssl/leaco-ar.*
 # Revertir: ver deploy/hostinger/README.md
 set -euo pipefail
 
 [ "$(id -u)" = 0 ] || { echo "Correr con sudo." >&2; exit 1; }
 
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
-DOMAIN=leaco.ar
+DOMAIN=muros.leaco.ar
 PORT=8040
 APP_USER=quoridor
 BASE=/opt/quoridor
@@ -62,7 +62,7 @@ rm -rf "$APP.old"; [ -d "$APP" ] && mv "$APP" "$APP.old"; mv "$APP.new" "$APP"
 # 5. systemd
 cat > "$UNIT.tmp" <<UNITEOF
 [Unit]
-Description=Juego de paredes ($SITE_NAME) - FastAPI/uvicorn, leaco.ar
+Description=Juego de paredes ($SITE_NAME) - FastAPI/uvicorn, $DOMAIN
 After=network.target
 
 [Service]
@@ -110,16 +110,7 @@ chmod 600 "$KEY"
 cat > "$VHOST.tmp" <<NGX
 server {
     listen 80;
-    server_name $DOMAIN www.$DOMAIN;
-    return 301 https://$DOMAIN\$request_uri;
-}
-
-server {
-    listen 443 ssl;
-    server_name www.$DOMAIN;
-    ssl_certificate     $CRT;
-    ssl_certificate_key $KEY;
-    ssl_protocols TLSv1.2 TLSv1.3;
+    server_name $DOMAIN;
     return 301 https://$DOMAIN\$request_uri;
 }
 
