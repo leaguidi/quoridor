@@ -201,3 +201,35 @@ body { padding-bottom: env(safe-area-inset-bottom); overscroll-behavior-y: none;
 #ios-install::backdrop { background: rgba(0, 0, 0, .6); }
 #ios-install ol { padding-left: 1.2rem; }
 .tc.tc-free .tc-time { font-size: 1.9rem; line-height: 1; }
+
+/* move list: clickable moves, current one highlighted; review navigation */
+.movebox { display: flex; flex-direction: column; gap: .35rem; min-height: 0; }
+.moves .mv { cursor: pointer; border-radius: 4px; }
+.moves .mv:hover { background: rgba(255, 255, 255, .06); }
+.moves .mv.cur { background: rgba(75, 163, 242, .28); }
+.nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: .3rem; }
+.nav[hidden] { display: none; }
+.nav .btn { font-size: 1rem; padding: .3rem 0; }
+.nav .btn:disabled { opacity: .35; }
+.board-wrap.reviewing #board { filter: saturate(.55) brightness(.92); }
+.tools-msg.review { color: var(--text); display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+@media (min-width: 900px) {
+  .side .movebox { flex: 1 1 0; }
+  .mslot { display: none; }
+}
+/* phones: one horizontal strip "1. e8 e2 2. d8 …" that always shows the last move */
+@media (max-width: 899px) {
+  .mslot:empty { display: none; }
+  .mslot .movebox { flex-direction: row; align-items: center; background: var(--panel); border-radius: var(--radius); padding: .25rem; }
+  .mslot .moves { display: flex; flex: 1; min-width: 0; height: auto; white-space: nowrap; overflow-x: auto; overflow-y: hidden;
+                  background: none; scrollbar-width: none; align-items: center; }
+  .mslot .moves::-webkit-scrollbar { display: none; }
+  .mslot .moves li > span { padding: .25rem .3rem; }
+  .mslot .moves li > span:first-child { padding-right: 0; }
+  .mslot .moves li > span:empty { display: none; }
+  .mslot .nav { display: flex; flex: none; gap: .15rem; }
+  .mslot .nav[hidden] { display: none; }
+  .mslot .nav .btn { padding: .35rem .55rem; }
+  .mslot .nav [data-nav="first"] { display: none; }
+}
+.board-col, .side, .mslot, .movebox { min-width: 0; }

@@ -165,7 +165,7 @@
   }
 
   svg.addEventListener("pointermove", (ev) => {
-    if (ev.pointerType !== "mouse" || !S) return;
+    if (ev.pointerType !== "mouse" || !S || reviewing()) return;
     const p = boardPoint(ev);
     if (mode === "wall" && inPlay()) {
       const next = onBoard(p) ? snapWall(p, rotWall({ x: 0, y: 0, o: dispO }, inv(turns())).o) : null;
@@ -181,6 +181,7 @@
   svg.addEventListener("contextmenu", (ev) => { if (mode === "wall") { ev.preventDefault(); rotate(); } });
   svg.addEventListener("click", (ev) => {
     if (!S) return;
+    if (reviewing()) { goTo(null); return; }
     const p = boardPoint(ev);
     if (canPlace()) {
       const c = cellAt(p);
@@ -205,7 +206,10 @@
     else if (showPreview) { showPreview = false; drawBoard(); }
   });
   document.addEventListener("keydown", (ev) => {
-    if (!inPlay() || ev.target.tagName === "INPUT") return;
+    if (!S || ev.target.tagName === "INPUT") return;
+    const nav = { arrowleft: "prev", arrowright: "next", home: "first", end: "last", arrowup: "first", arrowdown: "last" }[ev.key.toLowerCase()];
+    if (nav && plays().length) { ev.preventDefault(); navigate(nav); return; }
+    if (!inPlay()) return;
     const k = ev.key.toLowerCase();
     if (k === "r") { if (mode !== "wall") setMode("wall"); else rotate(); }
     else if (k === "escape") setMode("pawn");
@@ -213,17 +217,57 @@
   });
 
   // ---------- rendering ----------
-  const lastEntry = () => {
-    const h = S.history.filter((e) => e.kind === "move" || e.kind === "wall");
-    return h.length ? h[h.length - 1] : null;
-  };
+  // ---------- review: look at earlier positions (rebuilt from the history) ----------
+  const plays = () => S.history.filter((h) => h.kind !== "place");
+  let ply = null;  // null = live; otherwise number of plays shown (0 = starting position)
+  const reviewing = () => ply !== null;
+
+  function snapshot(k) {
+    const pawns = {}, walls = [];
+    for (const h of S.history) if (h.kind === "place") pawns[h.seat] = { x: h.x, y: h.y };
+    const list = plays().slice(0, k);
+    for (const h of list) {
+      if (h.kind === "move") pawns[h.seat] = { x: h.x, y: h.y };
+      else if (h.kind === "wall") walls.push({ x: h.x, y: h.y, o: h.o });
+      else if (h.kind === "out") delete pawns[h.seat];
+    }
+    const mw = list.filter((h) => h.kind === "move" || h.kind === "wall");
+    return { pawns, walls, last: mw.length ? mw[mw.length - 1] : null };
+  }
+  function liveView() {
+    const pawns = {};
+    for (const seat of S.order) if (S.seats[seat].pawn) pawns[seat] = S.seats[seat].pawn;
+    const mw = S.history.filter((e) => e.kind === "move" || e.kind === "wall");
+    return { pawns, walls: S.walls, last: mw.length ? mw[mw.length - 1] : null };
+  }
+  function goTo(k) {
+    const n = plays().length;
+    ply = k === null || k >= n ? null : Math.max(0, k);
+    if (ply !== null) { armed = null; hover = null; mode = "pawn"; showPreview = false; }
+    movesStick = ply === null;
+    drawBoard(); drawMoves(); drawTools(); drawNav();
+  }
+  function navigate(what) {
+    const n = plays().length, cur = ply === null ? n : ply;
+    goTo({ first: 0, prev: cur - 1, next: cur + 1, last: null }[what]);
+  }
+  for (const b of document.querySelectorAll("#nav [data-nav]")) b.addEventListener("click", () => navigate(b.dataset.nav));
+  function drawNav() {
+    const n = S ? plays().length : 0, cur = ply === null ? n : ply;
+    const q = (w) => document.querySelector(`#nav [data-nav="${w}"]`);
+    q("first").disabled = q("prev").disabled = cur <= 0;
+    q("next").disabled = q("last").disabled = cur >= n;
+    $("nav").hidden = n === 0;
+    document.querySelector(".board-wrap").classList.toggle("reviewing", reviewing());
+  }
 
   function drawBoard() {
-    const last = lastEntry();
+    const V = reviewing() ? snapshot(ply) : liveView();
+    const last = V.last;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const [dx, dy] = toDisp(x, y);
       let cls = "cell";
-      if (canPlace() && isEntry({ x, y })) cls += " target";
+      if (!reviewing() && canPlace() && isEntry({ x, y })) cls += " target";
       else if (last && last.kind !== "wall" && last.x === x && last.y === y) cls += " last";
       cellEl[dy * N + dx].setAttribute("class", cls);
     }
@@ -239,19 +283,19 @@
     gHints.replaceChildren();
     // your turn: white dots; waiting: grey dots only after clicking your own pawn
     const ghost = !S.legal.length;
-    const dots = ghost ? (showPreview ? S.preview : []) : S.legal;
+    const dots = reviewing() ? [] : ghost ? (showPreview ? S.preview : []) : S.legal;
     for (const m of dots) {
       const [dx, dy] = toDisp(m.x, m.y);
       mk("circle", { class: "hint" + (ghost ? " ghost" : ""), cx: dx * P + C / 2, cy: dy * P + C / 2, r: 1.4 }, gHints);
     }
     gWalls.replaceChildren();
-    S.walls.forEach((w, i) => {
-      const isLast = last && last.kind === "wall" && i === S.walls.length - 1;
+    V.walls.forEach((w, i) => {
+      const isLast = last && last.kind === "wall" && i === V.walls.length - 1;
       mk("rect", { class: "wall" + (isLast ? " last" : ""), rx: .5, ...wallRect(w) }, gWalls);
     });
     gPawns.replaceChildren();
     for (const seat of S.order) {
-      const p = S.seats[seat].pawn;
+      const p = V.pawns[seat];
       if (!p) continue;
       const [dx, dy] = toDisp(p.x, p.y);
       mk("circle", { class: `pawn pawn-${seat}`, cx: dx * P + C / 2, cy: dy * P + C / 2, r: C * .34 }, gPawns);
@@ -261,7 +305,7 @@
 
   function drawPreview() {
     gPrev.replaceChildren();
-    if (!S) return;
+    if (!S || reviewing()) return;
     if (hover && (!armed || key(hover) !== key(armed))) {
       mk("rect", { class: "wall preview" + (wallProblem(hover) ? " bad" : ""), rx: .5, ...wallRect(hover) }, gPrev);
     }
@@ -274,6 +318,15 @@
   function drawTools() {
     const box = $("tools");
     if (!inPlay()) { box.hidden = true; return; }
+    if (reviewing()) {
+      box.hidden = false;
+      const msg = document.createElement("div");
+      msg.className = "tools-msg review";
+      msg.textContent = `Viendo la jugada ${ply} de ${plays().length}. `;
+      msg.append(button("Volver a la partida ⏭", "go", () => goTo(null)));
+      box.replaceChildren(msg);
+      return;
+    }
     box.hidden = false;
     const left = me().walls_left;
     const seg = (label, m, title) => {
@@ -528,9 +581,27 @@
   // Move list keeps showing the latest move, unless the player scrolled up to read older ones.
   let movesStick = true;
   $("moves").addEventListener("scroll", (e) => {
-    const o = e.target; movesStick = o.scrollHeight - o.scrollTop - o.clientHeight < 30;
+    if (ply !== null) return;
+    const o = e.target;
+    movesStick = o.scrollHeight - o.scrollTop - o.clientHeight < 30 && o.scrollWidth - o.scrollLeft - o.clientWidth < 30;
   }, { passive: true });
-  new ResizeObserver(() => { const o = $("moves"); if (movesStick) o.scrollTop = o.scrollHeight; }).observe($("moves"));
+  function scrollMoves() {
+    const o = $("moves");
+    if (movesStick) { o.scrollTop = o.scrollHeight; o.scrollLeft = o.scrollWidth; return; }
+    const cur = o.querySelector(".cur");  // reviewing: keep the shown move in view
+    if (cur && ply !== null) cur.scrollIntoView({ block: "nearest", inline: "center" });
+  }
+  new ResizeObserver(scrollMoves).observe($("moves"));
+  // phones: the move strip goes right above the board, like lichess
+  const narrow = window.matchMedia("(max-width: 899px)");
+  const placeMovebox = () => {
+    const box = $("movebox");
+    if (narrow.matches) $("mslot").append(box);
+    else document.querySelector(".side").insertBefore(box, document.querySelector(".side .hint-text"));
+    scrollMoves();
+  };
+  narrow.addEventListener("change", placeMovebox);
+  placeMovebox();
 
   function drawMoves() {
     const ol = $("moves");
@@ -542,9 +613,14 @@
       chip.className = `chip chip-${h.seat}`;
       chip.style.cssText = "display:inline-block;width:.7em;height:.7em;border-radius:50%;margin-right:.4em;border:1px solid #777";
       s.append(chip, h.kind === "out" ? `fuera (${OUT_OTHER[h.reason]})` : h.san);
+      const k = plays.indexOf(h) + 1;
+      if (k > 0) {
+        s.className = "mv" + (k === (ply === null ? plays.length : ply) ? " cur" : "");
+        s.addEventListener("click", () => goTo(k));
+      }
       return s;
     };
-    const plays = S.history.filter((h) => h.kind !== "place");
+    const plays = S.history.filter((h) => h.kind !== "place");  // (shadows plays())
     const starts = S.history.filter((h) => h.kind === "place");
     if (S.n === 2) {
       ol.classList.remove("multi");
@@ -565,7 +641,7 @@
       plays.forEach((h, i) => { const li = document.createElement("li"); li.append(cell(`${i + 1}.`), withChip(h)); ol.append(li); });
     }
     ol.scrollTop = ol.scrollHeight;
-    if (movesStick) ol.scrollTop = ol.scrollHeight;
+    scrollMoves();
   }
 
   function drawShare() {
@@ -579,7 +655,7 @@
   function render() {
     if (armed && !inPlay()) armed = null;
     if (!inPlay()) mode = "pawn";
-    drawBoard(); drawPlayers(); drawStatus(); drawActions(); drawMoves(); drawShare(); drawOverlay(); drawTools();
+    drawBoard(); drawPlayers(); drawStatus(); drawActions(); drawMoves(); drawShare(); drawOverlay(); drawTools(); drawNav();
   }
 
   function onPhaseChange(from, to) {
