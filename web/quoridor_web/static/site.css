@@ -59,8 +59,8 @@ input[type=text], input:not([type]), input[name=name] { background: var(--panel-
 .list form { margin: 0; }
 
 /* game */
-.game { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 1.2rem; align-items: start; }
-.board-col { display: flex; flex-direction: column; gap: .5rem; max-width: min(100%, calc(100vh - 290px)); width: 100%; margin: 0 auto; }
+.game { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+.board-col { display: flex; flex-direction: column; gap: .5rem; width: 100%; max-width: 640px; margin: 0 auto; }
 .board-wrap { aspect-ratio: 1; width: 100%; }
 #board { width: 100%; height: 100%; display: block; touch-action: manipulation; user-select: none; }
 .pbar { display: flex; align-items: center; gap: .6rem; background: var(--panel); border-radius: var(--radius); padding: .4rem .7rem; }
@@ -164,3 +164,36 @@ input[type=text], input:not([type]), input[name=name] { background: var(--panel-
 .wall.armed { fill: #ffd47a; stroke: #fff; stroke-width: .45; pointer-events: none; filter: drop-shadow(0 0 1.2px rgba(255, 212, 122, .9)); animation: armed 1s ease-in-out infinite; }
 .wall.armed.bad, .wall.preview.bad { fill: rgba(224, 100, 100, .75); stroke: #ffb3b3; }
 @keyframes armed { 50% { opacity: .65; } }
+
+/* PC: board as big as the screen allows; bars, tools and panel in a column on the right (lichess-like) */
+@media (min-width: 900px) {
+  main:has(> .game) { max-width: 1700px; padding-top: .8rem; padding-bottom: .8rem; }
+  .game {
+    --side: 340px;
+    grid-template-columns: auto var(--side);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "board opps" "board side" "board tools" "board me";
+    justify-content: center; align-items: stretch; column-gap: 1.2rem; row-gap: .6rem;
+  }
+  .board-col { display: contents; }
+  .board-wrap { grid-area: board; width: min(calc(100vw - var(--side) - 4rem), calc(100vh - 5.2rem)); }
+  .opps { grid-area: opps; grid-template-columns: 1fr; }
+  .tools { grid-area: tools; }
+  #me { grid-area: me; }
+  .side { grid-area: side; min-height: 0; overflow: auto; }
+  .moves { max-height: none; }
+}
+
+/* phones: no zoom (double tap / pinch / focusing an input), safe areas for the installed app */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+input, select, textarea, button { font-size: 16px; }
+.btn.small { font-size: .85rem; }
+header.top { padding-top: max(.6rem, env(safe-area-inset-top)); padding-left: max(1.2rem, env(safe-area-inset-left)); padding-right: max(1.2rem, env(safe-area-inset-right)); }
+body { padding-bottom: env(safe-area-inset-bottom); overscroll-behavior-y: none; }
+#board { -webkit-user-select: none; -webkit-touch-callout: none; }
+
+/* install app */
+.install { margin-left: auto; background: var(--panel-2); color: var(--text); }
+#ios-install { border: 1px solid #3a444e; color: var(--text); max-width: 340px; }
+#ios-install::backdrop { background: rgba(0, 0, 0, .6); }
+#ios-install ol { padding-left: 1.2rem; }

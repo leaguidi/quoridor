@@ -82,3 +82,19 @@ def test_static_urls_are_versioned():
     import re
     url = re.search(r'/static/site\.css\?v=\w+', html).group(0)
     assert client().get(url).status_code == 200
+
+
+def test_pwa_manifest_and_service_worker():
+    c = client()
+    m = c.get("/manifest.webmanifest")
+    assert m.status_code == 200 and m.headers["content-type"].startswith("application/manifest+json")
+    data = m.json()
+    assert data["display"] == "standalone" and data["start_url"].startswith("/")
+    sizes = {i["sizes"] for i in data["icons"]}
+    assert {"192x192", "512x512"} <= sizes
+    for icon in data["icons"]:
+        assert c.get(icon["src"]).status_code == 200
+    sw = c.get("/sw.js")
+    assert sw.status_code == 200 and "javascript" in sw.headers["content-type"]
+    html = c.get("/").text
+    assert 'rel="manifest"' in html and "apple-touch-icon" in html and "user-scalable=no" in html

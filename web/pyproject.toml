@@ -22,7 +22,7 @@ dev = ["pytest", "httpx"]
 packages = ["quoridor_web", "quoridor_web.static", "quoridor_web.templates"]
 
 [tool.setuptools.package-data]
-"quoridor_web.static" = ["*"]
+"quoridor_web.static" = ["*", "icons/*"]
 "quoridor_web.templates" = ["*.html"]
 
 [tool.pytest.ini_options]

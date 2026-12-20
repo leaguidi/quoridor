@@ -2,7 +2,14 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#1e242b">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="{{ site_name }}">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
   <title>{% block title %}{{ site_name }}{% endblock %}</title>
   <meta name="description" content="{{ site_name }}: juego de estrategia con paredes. Jugá online gratis, partidas rápidas con reloj.">
   <link rel="icon" href="{{ static_url('favicon.svg') }}" type="image/svg+xml">
@@ -13,9 +20,20 @@
   <header class="top">
     <a class="brand" href="/"><img src="{{ static_url('favicon.svg') }}" alt="" width="26" height="26">{{ site_name }}</a>
     <nav><a href="/">Jugar</a></nav>
+    <button class="btn small install" id="install-btn" type="button" hidden>📲 Instalar app</button>
   </header>
   <main>{% block main %}{% endblock %}</main>
   <footer class="foot">{{ site_name }} · leaco.ar</footer>
+  <dialog id="ios-install" class="panel">
+    <h2>Instalar en iPhone / iPad</h2>
+    <ol>
+      <li>Abrí esta página en <b>Safari</b>.</li>
+      <li>Tocá <b>Compartir</b> (el cuadrado con la flecha ↑).</li>
+      <li>Elegí <b>«Agregar a pantalla de inicio»</b>.</li>
+    </ol>
+    <form method="dialog"><button class="btn small">Entendido</button></form>
+  </dialog>
+  <script src="{{ static_url('app.js') }}" defer></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

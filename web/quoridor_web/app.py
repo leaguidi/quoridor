@@ -11,7 +11,7 @@ import secrets
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -92,6 +92,48 @@ async def session_cookie(request: Request, call_next):
 def _remember_name(response, request: Request, name: str) -> None:
     response.set_cookie(NAME_COOKIE, name, max_age=365 * 86400, samesite="lax",
                         secure=request.url.scheme == "https")
+
+
+# ---------- installable app (PWA) ----------
+@app.get("/manifest.webmanifest")
+async def manifest():
+    return JSONResponse({
+        "name": f"{SITE_NAME}: estrategia con paredes",
+        "short_name": SITE_NAME,
+        "description": "Juego de estrategia con paredes. Partidas online de 2 a 4 jugadores con reloj.",
+        "lang": "es",
+        "start_url": "/?app=1",
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#14181c",
+        "theme_color": "#1e242b",
+        "icons": [
+            {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+            {"src": "/static/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+        ],
+    }, media_type="application/manifest+json")
+
+
+SW_JS = """// Minimal service worker: makes the site installable. It does NOT cache the game
+// (always fresh from the network); offline it shows a small page instead of an error.
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("fetch", (e) => {
+  if (e.request.mode !== "navigate") return;
+  e.respondWith(fetch(e.request).catch(() => new Response(
+    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<body style="background:#14181c;color:#e6e8ea;font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0;text-align:center">' +
+    '<div><h2>Sin conexión</h2><p>Para jugar hace falta internet.</p><button onclick="location.reload()" ' +
+    'style="padding:.6rem 1.2rem;border:0;border-radius:6px;background:#4ba3f2;font-weight:600">Reintentar</button></div>',
+    { headers: { "Content-Type": "text/html; charset=utf-8" } })));
+});
+"""
+
+
+@app.get("/sw.js")
+async def service_worker():
+    return Response(SW_JS, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/", response_class=HTMLResponse)
