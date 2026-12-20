@@ -98,7 +98,8 @@ input[type=text], input:not([type]), input[name=name] { background: var(--panel-
 .cell { fill: #3d6a85; }
 .cell.target { fill: #5a8fae; cursor: pointer; }
 .cell.last { fill: #4f7c63; }
-.hint { fill: rgba(255, 255, 255, .35); pointer-events: none; }
+.hint { fill: rgba(255, 255, 255, .9); stroke: rgba(0, 0, 0, .25); stroke-width: .2; pointer-events: none; }
+.hint.ghost { fill: rgba(170, 178, 186, .55); stroke: none; }
 .wall { fill: var(--accent); stroke: #8a5a10; stroke-width: .25; }
 .wall.last { fill: #ffd47a; }
 .wall.preview { fill: rgba(242, 184, 75, .55); stroke: none; pointer-events: none; }

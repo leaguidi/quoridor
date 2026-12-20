@@ -21,6 +21,7 @@
   let touchArmed = null; // key of wall armed by first tap (touch)
   let ws = null, retry = 0, toastTimer = null, claimSecs = null;
   let overlayDismissed = false, flash = null, flashTimer = null;
+  let showPreview = false; // grey hints: your possible moves while waiting
 
   // ---------- svg scaffolding ----------
   const mk = (tag, attrs, parent) => {
@@ -70,7 +71,8 @@
   const canPlace = () => S && S.phase === "placing" && iAmIn() && !me().placed;
   const isEntry = (c) => S.entry.some((m) => m.x === c.x && m.y === c.y);
   const isLegal = (c) => S && S.legal.some((m) => m.x === c.x && m.y === c.y);
-  const isTarget = (c) => isLegal(c) || (canPlace() && isEntry(c));
+  const isMyPawn = (c) => { const p = me() && me().pawn; return !!p && p.x === c.x && p.y === c.y; };
+  const isTarget = (c) => isLegal(c) || (canPlace() && isEntry(c)) || (isMyPawn(c) && S.preview.length > 0);
 
   // ---------- pointer -> board ----------
   function boardPoint(ev) {
@@ -110,6 +112,8 @@
       if (canPlace() && isEntry(h.cell)) send({ t: "place", ...h.cell });
       else if (canPlace()) toast("Elegí una casilla resaltada de tu primera fila.");
       else if (isLegal(h.cell)) send({ t: "move", ...h.cell });
+      else if (isMyPawn(h.cell) && S.preview.length) { showPreview = !showPreview; drawBoard(); }
+      else if (showPreview) { showPreview = false; drawBoard(); }
       return;
     }
     if (!canWall()) return;
@@ -147,9 +151,12 @@
       mk("text", { class: "coord", x: .5, y: d * P + 2.3 }, gCoords).textContent = left;
     }
     gHints.replaceChildren();
-    for (const m of S.legal) {
+    // your turn: white dots; waiting: grey dots only after clicking your own pawn
+    const ghost = !S.legal.length;
+    const dots = ghost ? (showPreview ? S.preview : []) : S.legal;
+    for (const m of dots) {
       const [dx, dy] = toDisp(m.x, m.y);
-      mk("circle", { class: "hint", cx: dx * P + C / 2, cy: dy * P + C / 2, r: 1.4 }, gHints);
+      mk("circle", { class: "hint" + (ghost ? " ghost" : ""), cx: dx * P + C / 2, cy: dy * P + C / 2, r: 1.4 }, gHints);
     }
     gWalls.replaceChildren();
     S.walls.forEach((w, i) => {
@@ -244,6 +251,18 @@
   const OUT_SELF = { timeout: "se te acabó el tiempo", resign: "abandonaste", abandon: "te desconectaste" };
   const OUT_OTHER = { timeout: "se le acabó el tiempo", resign: "abandonó", abandon: "se desconectó" };
 
+  function playsBy(seat) {
+    const own = S.history.filter((h) => h.seat === seat && (h.kind === "move" || h.kind === "wall"));
+    const walls = own.filter((h) => h.kind === "wall").length;
+    return { total: own.length, moves: own.length - walls, walls };
+  }
+  function playsText(seat) {
+    const p = playsBy(seat);
+    const parts = [`${p.moves} ${p.moves === 1 ? "movimiento" : "movimientos"}`];
+    if (p.walls) parts.push(`${p.walls} ${p.walls === 1 ? "pared" : "paredes"}`);
+    return `${p.total} ${p.total === 1 ? "jugada" : "jugadas"} (${parts.join(" y ")})`;
+  }
+
   function resultText() {
     const r = S.result, w = r.winner, you = S.you;
     if (S.phase === "aborted") {
@@ -251,19 +270,19 @@
     }
     const lastOut = [...S.history].reverse().find((h) => h.kind === "out");
     if (you && w === you) {
-      let sub = "Llegaste a la meta.";
-      if (r.reason !== "goal") sub = S.n === 2 ? `Tu rival ${OUT_OTHER[r.reason]}.` : "Sos el último en pie.";
+      let sub = `Llegaste a la meta en ${playsText(w)}.`;
+      if (r.reason !== "goal") sub = (S.n === 2 ? `Tu rival ${OUT_OTHER[r.reason]}.` : "Sos el último en pie.") + ` Jugaste ${playsText(w)}.`;
       return { cls: "win", title: "¡Ganaste!", sub };
     }
     if (you) {
       const mine = me().out;
       let sub = mine ? `Quedaste afuera: ${OUT_SELF[mine]}.` : "";
-      if (r.reason === "goal") sub += `${sub ? " " : ""}${seatLabel(w)} llegó a la meta.`;
+      if (r.reason === "goal") sub += `${sub ? " " : ""}${seatLabel(w)} llegó a la meta en ${playsText(w)}.`;
       else if (!mine) sub = `Ganó ${seatLabel(w)}.`;
       else sub += ` Ganó ${seatLabel(w)}.`;
       return { cls: "lose", title: "Perdiste", sub };
     }
-    let how = "llegó a la meta";
+    let how = `llegó a la meta en ${playsText(w)}`;
     if (r.reason !== "goal") how = S.n === 2 && lastOut ? `a ${seatLabel(lastOut.seat)} ${OUT_OTHER[r.reason]}` : "quedó último en pie";
     return { cls: "", title: `Ganó ${seatLabel(w)}`, sub: how.charAt(0).toUpperCase() + how.slice(1) + "." };
   }
@@ -464,6 +483,7 @@
       S = m; recvAt = performance.now();
       if (S.rematch && S.rematch.id) { location.href = `/g/${S.rematch.id}`; return; }
       if (youBefore !== S.you) preview = null;
+      if (S.legal.length || S.phase !== "active") showPreview = false;
       if (prevPhase !== null && prevPhase !== S.phase) onPhaseChange(prevPhase, S.phase);
       prevPhase = S.phase;
       render();

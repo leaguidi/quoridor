@@ -458,13 +458,18 @@ class Room:
 
         turn = None
         legal: list[dict[str, int]] = []
+        preview_moves: list[dict[str, int]] = []
         entry: list[dict[str, int]] = []
         if st is not None and st.phase == Phase.ACTIVE:
             turn = current_seat(st).value
-            if you is not None and current_seat(st) == you:
-                me = st.players[you].pawn.pos
-                legal = [{"x": p.x, "y": p.y}
-                         for p in legal_pawn_moves(me, st.players, walls_to_set(st.walls))]
+            me = st.players[you].pawn.pos if you is not None else None
+            if me is not None:
+                mine = [{"x": p.x, "y": p.y}
+                        for p in legal_pawn_moves(me, st.players, walls_to_set(st.walls))]
+                if current_seat(st) == you:
+                    legal = mine
+                else:
+                    preview_moves = mine  # shown in grey when you click your pawn while waiting
         if st is not None and st.phase == Phase.PLACING and you is not None \
                 and st.players[you].pawn.status == "offboard":
             entry = [{"x": c.x, "y": c.y} for c in entry_cells(st, you)]
@@ -494,6 +499,7 @@ class Room:
             "running": running.value if running else None,
             "walls": [{"x": w.x, "y": w.y, "o": w.o} for w in (st.walls if st else [])],
             "legal": legal,
+            "preview": preview_moves,
             "entry": entry,
             "placement_ms": (max(0, self.placement_deadline_ms - t)
                              if self.placement_deadline_ms is not None and not self.is_over else None),

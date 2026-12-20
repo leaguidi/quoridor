@@ -238,3 +238,40 @@ def test_multi_rematch_rotates(clock):
     assert new.seat_of(sid[Seat.N]) == Seat.E
     assert new.seat_of(sid[Seat.E]) == Seat.S
     assert new.seat_of(sid[Seat.S]) == Seat.N
+
+
+def test_preview_moves_only_when_waiting(clock):
+    _, r = started(clock)
+    place_both(r)
+    n, s_ = r.view("sid-N"), r.view("sid-S")
+    assert n["legal"] and not n["preview"]          # N to move: white hints
+    assert not s_["legal"] and s_["preview"]        # S waiting: grey hints on demand
+    assert {"x": 4, "y": 7} in s_["preview"]
+    assert not r.view("spectator")["preview"]
+
+
+def test_game_ends_at_first_goal_multi(clock):
+    """With 3-4 players the first one to reach the goal ends the game for everyone."""
+    _, r, sid = multi(clock, 3)
+    r.act(sid[Seat.N], {"t": "place", "x": 4, "y": 0})
+    r.act(sid[Seat.E], {"t": "place", "x": 8, "y": 4})
+    r.act(sid[Seat.S], {"t": "place", "x": 1, "y": 8})
+    # S walks up column 1; N and E shuffle
+    for _ in range(40):
+        v = r.view("x")
+        if v["phase"] != "active":
+            break
+        seat = Seat(v["turn"])
+        p = v["seats"][seat.value]["pawn"]
+        if seat == Seat.S:
+            to = {"x": p["x"], "y": p["y"] - 1}
+        elif seat == Seat.N:
+            to = {"x": 5 if p["x"] == 4 else 4, "y": 0}
+        else:
+            to = {"x": 8, "y": 5 if p["y"] == 4 else 4}
+        r.act(sid[seat], {"t": "move", **to})
+    v = r.view("x")
+    assert v["phase"] == "finished" and v["result"] == {"winner": "S", "reason": "goal"}
+    for seat in (Seat.N, Seat.E):
+        with pytest.raises(GameError):
+            r.act(sid[seat], {"t": "wall", "x": 0, "y": 3, "o": "H"})
