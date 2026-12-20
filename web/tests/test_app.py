@@ -15,6 +15,19 @@ def recv_state(ws):
             return m
 
 
+def wait_for(ws, pred):
+    """Read states until one satisfies `pred`. Both sockets get every broadcast, in an order
+    that depends on thread scheduling, so never assume which message comes next."""
+    while True:
+        s = recv_state(ws)
+        if pred(s):
+            return s
+
+
+def plays(s):
+    return sum(1 for h in s["history"] if h["kind"] in ("move", "wall"))
+
+
 def test_full_game_over_websocket():
     a, b = client(), client()
     assert a.get("/").status_code == 200
@@ -28,23 +41,30 @@ def test_full_game_over_websocket():
     b.get("/")
     assert b.post(f"/g/{gid}/join", data={"name": "Beto"}, follow_redirects=False).status_code == 303
 
-    with a.websocket_connect(f"/ws/{gid}") as wa, b.websocket_connect(f"/ws/{gid}") as wb:
+    # Both sockets through ONE TestClient portal = one event loop, like uvicorn in production.
+    # (Separate TestClients each run their own loop in a thread, and an asyncio.Lock shared
+    # across loops can miss its wake-up: the test would hang now and then.)
+    with TestClient(app) as c, \
+            c.websocket_connect(f"/ws/{gid}", headers={"cookie": f"qsid={a.cookies['qsid']}"}) as wa, \
+            c.websocket_connect(f"/ws/{gid}", headers={"cookie": f"qsid={b.cookies['qsid']}"}) as wb:
         s = recv_state(wa)
         assert s["you"] == "N" and s["phase"] == "placing"
         wa.send_json({"t": "place", "x": 4, "y": 0})
         wb.send_json({"t": "place", "x": 4, "y": 8})
-        # drain until active
-        while recv_state(wa)["phase"] != "active":
-            pass
+        wait_for(wa, lambda s: s["phase"] == "active")
         # N walks straight down column 4; S shuffles along its row away from N.
         st = None
+        n = 0
         for i, y in enumerate(range(1, 9)):
             wa.send_json({"t": "move", "x": 4, "y": y})
-            st = recv_state(wa)
+            n += 1
+            st = wait_for(wa, lambda s, n=n: plays(s) == n)
             if st["phase"] == "finished":
                 break
+            assert st["turn"] == "S", st
             wb.send_json({"t": "move", "x": 3 if i % 2 == 0 else 2, "y": 8})
-            st = recv_state(wa)
+            n += 1
+            st = wait_for(wa, lambda s, n=n: plays(s) == n)
             assert st["turn"] == "N", st
         final = st
         assert final["phase"] == "finished"
