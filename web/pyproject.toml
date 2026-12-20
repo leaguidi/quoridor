@@ -18,10 +18,12 @@ dependencies = [
 dev = ["pytest", "httpx"]
 
 [tool.setuptools]
-packages = ["quoridor_web"]
+# static/ y templates/ se declaran como paquetes de datos (sin .py) para que setuptools no avise
+packages = ["quoridor_web", "quoridor_web.static", "quoridor_web.templates"]
 
 [tool.setuptools.package-data]
-quoridor_web = ["templates/*.html", "static/*"]
+"quoridor_web.static" = ["*"]
+"quoridor_web.templates" = ["*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

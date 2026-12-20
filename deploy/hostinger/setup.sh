@@ -50,8 +50,9 @@ chown -R root:root "$APP.new"; chmod -R u=rwX,go=rX "$APP.new"
 # 4. Tests (como el usuario de la app, sobre el código nuevo). Si fallan, no se toca lo que está corriendo.
 echo "==> Tests"
 TEST_OK=1
-( cd "$APP.new/core" && sudo -u "$APP_USER" "$VENV/bin/python" -m pytest -q -p no:cacheprovider ) || TEST_OK=0
-( cd "$APP.new/web"  && sudo -u "$APP_USER" "$VENV/bin/python" -m pytest -q -p no:cacheprovider -W ignore ) || TEST_OK=0
+# runuser (no sudo anidado: con `ssh -t` el sudo interno abre otra pty y pytest puede quedar trabado)
+( cd "$APP.new/core" && timeout 120 runuser -u "$APP_USER" -- "$VENV/bin/python" -m pytest -q -p no:cacheprovider </dev/null ) || TEST_OK=0
+( cd "$APP.new/web"  && timeout 120 runuser -u "$APP_USER" -- "$VENV/bin/python" -m pytest -q -p no:cacheprovider -W ignore </dev/null ) || TEST_OK=0
 if [ "$TEST_OK" != 1 ]; then
   echo "!!! Tests fallaron: no se reinicia nada. (El venv ya tiene el paquete nuevo; se reinstala el anterior)" >&2
   [ -d "$APP" ] && "$VENV/bin/pip" install -q --force-reinstall --no-deps "$APP/core" "$APP/web"
