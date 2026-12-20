@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -47,7 +48,20 @@ async def lifespan(_: FastAPI):
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
-templates.env.globals.update(site_name=SITE_NAME, category=category)
+_static_versions: dict[str, str] = {}
+
+
+def static_url(path: str) -> str:
+    """/static/<path>?v=<content hash>: a new deploy changes the URL, so Cloudflare and
+    browsers never serve a stale board.js / site.css."""
+    v = _static_versions.get(path)
+    if v is None:
+        v = hashlib.sha1((BASE / "static" / path).read_bytes()).hexdigest()[:10]
+        _static_versions[path] = v
+    return f"/static/{path}?v={v}"
+
+
+templates.env.globals.update(site_name=SITE_NAME, category=category, static_url=static_url)
 
 
 def clean_name(raw: str | None) -> str:

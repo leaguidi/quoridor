@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ site_name }}{% endblock %}</title>
   <meta name="description" content="{{ site_name }}: juego de estrategia con paredes. Jugá online gratis, partidas rápidas con reloj.">
-  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/site.css">
+  <link rel="icon" href="{{ static_url('favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ static_url('site.css') }}">
   {% block head %}{% endblock %}
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="/"><img src="/static/favicon.svg" alt="" width="26" height="26">{{ site_name }}</a>
+    <a class="brand" href="/"><img src="{{ static_url('favicon.svg') }}" alt="" width="26" height="26">{{ site_name }}</a>
     <nav><a href="/">Jugar</a></nav>
   </header>
   <main>{% block main %}{% endblock %}</main>

@@ -54,3 +54,11 @@ def test_full_game_over_websocket():
 
 def test_unknown_game_404():
     assert client().get("/g/nope").status_code == 404
+
+
+def test_static_urls_are_versioned():
+    html = client().get("/").text
+    assert "/static/site.css?v=" in html and "/static/htmx.min.js?v=" in html
+    import re
+    url = re.search(r'/static/site\.css\?v=\w+', html).group(0)
+    assert client().get(url).status_code == 200

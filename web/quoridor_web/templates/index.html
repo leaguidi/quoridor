@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head %}<script src="/static/htmx.min.js" defer></script>{% endblock %}
+{% block head %}<script src="{{ static_url('htmx.min.js') }}" defer></script>{% endblock %}
 {% block main %}
 <div class="home">
   <section class="panel create">
