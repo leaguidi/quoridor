@@ -1,4 +1,4 @@
-# Quoridor Online (2p / 4p) — Ruleset v1
+# Quoridor Online (2p / 3p / 4p) — Ruleset v1
 
 ## Board
 - Grid: 9x9
@@ -6,10 +6,11 @@
 
 ## Players / Seats
 - 2 players: `N`, `S`
+- 3 players: `N`, `E`, `S`
 - 4 players: `N`, `E`, `S`, `W`
-- Turn order:
-  - 2p: `N → S → N → ...`
-  - 4p: `N → E → S → W → N → ...`
+- Turn order (clockwise): `N → E → S → W`, skipping seats not in the game or eliminated.
+- Colors in the UI: `N` white (moves first), `E` red, `S` black, `W` blue.
+- With 2 players the creator may pick a color; with 3-4 seats are drawn at random.
 
 ## Goals
 - `N` wins by reaching any cell with `y=8`
@@ -19,6 +20,7 @@
 
 ## Initial walls
 - 2p: 10 per player
+- 3p: 7 per player
 - 4p: 5 per player
 
 ## Game phases
@@ -44,8 +46,8 @@ Transitions:
 - Until everyone has placed, each player only sees their own pawn (others only see *that* a pawn was placed, not where).
 - When the last pawn is placed, all positions are revealed, the phase becomes `active` and the first seat (`N`) moves first.
 - Global placement timer: 20 seconds from the start of `placing`.
-- If the timer expires while any pawn is still offboard, the game is `aborted` with reason `placement_timeout`.
-- TODO (4p): corner cells belong to two entry edges; decide how to resolve two hidden placements on the same corner.
+- If the timer expires, every pawn still offboard starts at the **center of its entry edge** (`N` (4,0), `S` (4,8), `E` (8,4), `W` (0,4)); the game then starts normally.
+- With 3-4 players the corner cells are not valid start cells (they belong to two entry edges and placement is hidden).
 
 ## Clocks
 - Each player has a clock with a base time plus an increment per move (Fischer), e.g. `3+2` = 3 minutes + 2 s per move.
@@ -102,13 +104,17 @@ Cross: `H(x,y)` crosses `V(x,y)`.
 ## End of game
 A player wins immediately upon moving onto any cell of their goal edge.
 
+## Elimination (3-4 players)
+- A player whose clock runs out, who resigns, or who is claimed after disconnecting is **eliminated**: their pawn leaves the board, their walls stay, and their turns are skipped.
+- The first player to reach their goal edge wins. If only one player remains, that player wins.
+- With 2 players, elimination is simply a loss.
+
 ## End reasons
 `goal`, `timeout`, `resign`, `abandon` (claimed after disconnect), `placement_timeout` (aborted).
 
 ## Disconnects
 There is a disconnect grace timer `GRACE_MS` (currently 30s).
-- 2p: if a player's grace expires, the opponent may claim a win.
-- 4p: if any player's grace expires, the game is aborted with reason `disconnect_timeout`.
+- If a player's grace expires, any other player still in the game may claim: the disconnected player is eliminated (`abandon`).
 
 ## Spectators
 Spectators may watch any public game (read-only).

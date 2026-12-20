@@ -4,13 +4,13 @@
 {% if open %}
 <table class="list">
   {% for r in open %}
-  {% set mine = r.seat_of(sid) is not none %}
+  {% set mine = r.has_joined(sid) %}
   <tr>
-    <td>{% for s, p in r.players.items() %}{{ p.name }}{% endfor %}</td>
+    <td>{{ r.names()|join(", ") }}</td>
     <td class="mono">{{ r.tc }}</td>
-    <td>{{ category(r.tc) }}</td>
+    <td>{{ r.joined|length }}/{{ r.n }} jug.</td>
     <td class="right">
-      {% if mine %}<a class="btn small ghost" href="/g/{{ r.id }}">Tu desafío</a>
+      {% if mine %}<a class="btn small ghost" href="/g/{{ r.id }}">{{ "Tu desafío" if r.joined[0].sid == sid else "Esperando" }}</a>
       {% else %}<form method="post" action="/g/{{ r.id }}/join"><button class="btn small">Jugar</button></form>{% endif %}
     </td>
   </tr>
@@ -23,7 +23,7 @@
 <table class="list">
   {% for r in live %}
   <tr>
-    <td>{{ (r.players.values()|map(attribute='name')|join(' vs ')) }}</td>
+    <td>{{ r.names()|join(" · ") }}</td>
     <td class="mono">{{ r.tc }}</td>
     <td class="right"><a class="btn small ghost" href="/g/{{ r.id }}">Mirar</a></td>
   </tr>

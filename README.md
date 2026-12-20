@@ -25,8 +25,8 @@ Tests:
 
 ## Estado (MVP 2 jugadores)
 
-- Partida por link o desde el lobby, espectadores, revancha (cambia colores).
-- Colocación inicial simultánea y oculta (20 s).
+- Partidas de 2, 3 o 4 jugadores por link o desde el lobby, espectadores, revancha (rotan los lugares).
+- Colocación inicial simultánea y oculta (20 s, con cuenta regresiva central); si no elegís, arrancás en el centro.
 - Relojes con incremento: 1+0, 3+0, 3+2, 5+0, 5+3, 10+0, 10+5.
 - Abandonar, reclamar victoria si el rival se desconecta más de 30 s.
 - Notación: columnas a–i, filas 1–9 desde el lado de Negro; pared = casilla al SO del centro + h/v (ej. `e3h`).
@@ -39,7 +39,7 @@ Tests:
 2. Rating Glicko-2 por categoría (bullet / blitz / rápida) y emparejamiento automático por rating.
 3. Historial, repetición de partidas y perfiles.
 4. Compensación de lag, sonidos, premoves.
-5. 4 jugadores.
+5. Rating para partidas de 3-4 jugadores.
 
 ## Deploy
 

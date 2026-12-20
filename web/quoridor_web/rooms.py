@@ -1,4 +1,4 @@
-"""Live game rooms: seats, server-authoritative clocks, timers and broadcasting.
+"""Live game rooms (2, 3 or 4 players): seats, server-authoritative clocks, timers, broadcasting.
 
 Everything lives in memory in a single process (run uvicorn with ONE worker).
 Persistence (Postgres) comes with accounts and ratings.
@@ -14,12 +14,16 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from quoridor.engine import (
+    SETUPS,
     abort_game,
+    active_seats,
     apply_move_pawn,
     apply_place_pawn,
     apply_place_wall,
+    auto_place_missing,
     current_seat,
-    finish_game,
+    eliminate,
+    entry_cells,
     initial_state,
 )
 from quoridor.enums import Phase, Seat
@@ -42,6 +46,7 @@ TIME_CONTROLS: dict[str, tuple[int, int]] = {
     "10+0": (600, 0),
     "10+5": (600, 5),
 }
+PLAYER_COUNTS = (2, 3, 4)
 
 
 def category(tc: str) -> str:
@@ -54,19 +59,15 @@ def category(tc: str) -> str:
     return "rápida"
 
 
-PLACEMENT_MS = 20_000  # global placement timer (RULES.md)
-GRACE_MS = 30_000  # disconnected this long -> opponent may claim the win
-SEATS = (Seat.N, Seat.S)  # 2-player MVP
+PLACEMENT_MS = 20_000  # global placement timer (RULES.md); then pawns start at the center
+GRACE_MS = 30_000  # disconnected this long -> the others may claim
+WAITING_LEAVE_MS = 15_000  # a joined player gone this long before the start is removed
 ENDED_TTL_S = 2 * 3600
 WAITING_TTL_S = 2 * 3600
 
 
 def now_ms() -> int:
     return int(time.monotonic() * 1000)
-
-
-def other(seat: Seat) -> Seat:
-    return Seat.S if seat == Seat.N else Seat.N
 
 
 class GameError(Exception):
@@ -82,10 +83,13 @@ ENGINE_ERRORS = {
     "wall_cross": "Esa pared cruza otra.",
     "wall_blocks_path": "Esa pared encierra a un jugador: siempre tiene que quedar un camino.",
     "invalid_entry_edge": "Tenés que colocar el peón en tu primera fila.",
+    "corner_not_allowed": "Con más de 2 jugadores no se puede arrancar en una esquina.",
     "pawn_already_placed": "Ya colocaste tu peón.",
     "cell_occupied": "Casilla ocupada.",
     "phase_restriction": "Esa acción no está permitida ahora.",
     "game_over": "La partida terminó.",
+    "already_eliminated": "Ya estás fuera de la partida.",
+    "pawn_not_onboard": "Ya estás fuera de la partida.",
 }
 
 
@@ -100,28 +104,38 @@ class Room:
         self,
         rid: str,
         tc: str,
+        n_players: int,
         public: bool,
         on_rematch: Callable[["Room"], "Room"],
+        creator_color: str = "random",
     ) -> None:
+        if n_players not in PLAYER_COUNTS:
+            raise GameError("Cantidad de jugadores inválida.")
         self.id = rid
         self.tc = tc
+        self.n = n_players
+        self.seats: list[Seat] = list(SETUPS[n_players][0])
+        self.walls_each = SETUPS[n_players][1]
         base, inc = TIME_CONTROLS[tc]
         self.base_ms = base * 1000
         self.inc_ms = inc * 1000
         self.public = public
+        self.creator_color = creator_color
         self.created_at = time.time()
         self.ended_at: Optional[float] = None
         self.cancelled = False
 
+        self.joined: list[Player] = []  # join order, before seats are assigned
         self.players: dict[Seat, Player] = {}
         self.state: Optional[GameState] = None
-        self.clocks: dict[Seat, int] = {s: self.base_ms for s in SEATS}
+        self.clocks: dict[Seat, int] = {s: self.base_ms for s in self.seats}
         self.turn_started_ms: Optional[int] = None
         self.placement_deadline_ms: Optional[int] = None
         self.history: list[dict[str, Any]] = []
+        self.out_reasons: dict[Seat, str] = {}
 
         self.sockets: dict[Any, str] = {}  # websocket -> session id
-        self.disconnected_since: dict[Seat, Optional[int]] = {s: None for s in SEATS}
+        self.gone_since: dict[str, int] = {}  # sid -> when its last socket closed
         self.rematch_offers: set[Seat] = set()
         self.rematch_id: Optional[str] = None
         self._on_rematch = on_rematch
@@ -142,15 +156,29 @@ class Room:
     def is_over(self) -> bool:
         return self.phase in ("finished", "aborted")
 
-    def seat_of(self, sid: str) -> Optional[Seat]:
+    def seat_of(self, sid: Optional[str]) -> Optional[Seat]:
         for seat, p in self.players.items():
             if p.sid == sid:
                 return seat
         return None
 
+    def has_joined(self, sid: Optional[str]) -> bool:
+        return any(p.sid == sid for p in self.joined)
+
+    def names(self) -> list[str]:
+        if self.players:
+            return [self.players[s].name for s in self.seats if s in self.players]
+        return [p.name for p in self.joined]
+
+    def sid_connected(self, sid: str) -> bool:
+        return sid in self.sockets.values()
+
     def is_connected(self, seat: Seat) -> bool:
         p = self.players.get(seat)
-        return p is not None and p.sid in self.sockets.values()
+        return p is not None and self.sid_connected(p.sid)
+
+    def _is_out(self, seat: Seat) -> bool:
+        return self.state is not None and seat in self.state.eliminated
 
     def _running_seat(self) -> Optional[Seat]:
         if self.state is not None and self.state.phase == Phase.ACTIVE and self.turn_started_ms is not None:
@@ -165,69 +193,113 @@ class Room:
         return max(0, ms)
 
     # ---------- lifecycle ----------
-    def add_player(self, seat: Seat, sid: str, name: str) -> None:
-        self.players[seat] = Player(sid=sid, name=name)
-
-    def join(self, sid: str, name: str) -> Seat:
+    def join(self, sid: str, name: str) -> None:
         if self.cancelled or self.state is not None:
             raise GameError("La partida ya empezó.")
-        if self.seat_of(sid) is not None:
+        if self.has_joined(sid):
             raise GameError("Ya estás en esta partida.")
-        free = [s for s in SEATS if s not in self.players]
-        if not free:
+        if len(self.joined) >= self.n:
             raise GameError("La partida está completa.")
-        seat = free[0]
-        self.add_player(seat, sid, name)
-        if len(self.players) == len(SEATS):
+        self.joined.append(Player(sid=sid, name=name))
+        self.gone_since.pop(sid, None)
+        if len(self.joined) == self.n:
+            self._assign_seats()
             self._start_placing()
-        return seat
+
+    def _assign_seats(self) -> None:
+        if self.n == 2 and self.creator_color in ("N", "S"):
+            first = Seat(self.creator_color)
+            second = Seat.S if first == Seat.N else Seat.N
+            self.players = {first: self.joined[0], second: self.joined[1]}
+        else:
+            order = list(self.seats)
+            random.shuffle(order)
+            self.players = dict(zip(order, self.joined))
 
     def _start_placing(self) -> None:
-        self.state = initial_state(len(SEATS))
+        self.state = initial_state(self.n)
         self.placement_deadline_ms = now_ms() + PLACEMENT_MS
 
+    def _on_start(self, t: int) -> None:
+        """Placement done: positions are revealed and recorded; first clock starts."""
+        for s in self.seats:
+            ps = self.state.players[s]
+            if ps.pawn.status == "onboard" and ps.pawn.pos:
+                p = ps.pawn.pos
+                self.history.append({"seat": s.value, "kind": "place", "x": p.x, "y": p.y,
+                                     "san": notation.square(p.x, p.y)})
+        self.placement_deadline_ms = None
+        self.turn_started_ms = t
+
     def _end(self) -> None:
-        """Freeze clocks once the game is over."""
-        t = now_ms()
-        running = self._running_seat()
-        if running is not None:
-            self.clocks[running] = self.clock_now(running, t)
         self.turn_started_ms = None
         self.placement_deadline_ms = None
         self.ended_at = time.time()
 
+    def _eliminate(self, seat: Seat, reason: str, t: Optional[int] = None) -> None:
+        t = now_ms() if t is None else t
+        running = self._running_seat()
+        if running is not None:  # freeze the running clock at t
+            self.clocks[running] = self.clock_now(running, t)
+        was_placing = self.state.phase == Phase.PLACING
+        self.state = eliminate(self.state, seat, reason)
+        self.out_reasons[seat] = reason
+        self.history.append({"seat": seat.value, "kind": "out", "reason": reason, "san": "✕"})
+        if self.is_over:
+            self._end()
+        elif self.state.phase == Phase.ACTIVE:
+            if was_placing:
+                self._on_start(t)
+            else:
+                self.turn_started_ms = t  # whoever is to move now (re)starts at t
+
     def check_timeouts(self) -> bool:
-        """Apply placement timeout / flag fall. Returns True if state changed."""
-        if self.state is None or self.is_over:
-            return False
+        """Apply placement timeout / flag fall / waiting leavers. Returns True if state changed."""
         t = now_ms()
+        if self.state is None:
+            if self.cancelled:
+                return False
+            gone = [p for p in self.joined[1:]
+                    if not self.sid_connected(p.sid)
+                    and p.sid in self.gone_since and t - self.gone_since[p.sid] >= WAITING_LEAVE_MS]
+            for p in gone:
+                self.joined.remove(p)
+            return bool(gone)
+        if self.is_over:
+            return False
         if self.state.phase == Phase.PLACING and self.placement_deadline_ms is not None:
             if t >= self.placement_deadline_ms:
-                self.state = abort_game(self.state, "placement_timeout")
-                self._end()
+                self.state = auto_place_missing(self.state)
+                self._on_start(t)
                 return True
         running = self._running_seat()
         if running is not None and self.clock_now(running, t) <= 0:
+            self._eliminate(running, "timeout", t)
             self.clocks[running] = 0
-            self.turn_started_ms = None
-            self.state = finish_game(self.state, other(running), "timeout")
-            self._end()
             return True
         return False
 
     def next_deadline_ms(self) -> Optional[int]:
         """Next instant at which something may change without player input."""
-        if self.state is None or self.is_over:
-            return None
         cands = []
+        if self.state is None:
+            if not self.cancelled:
+                for p in self.joined[1:]:
+                    if p.sid in self.gone_since and not self.sid_connected(p.sid):
+                        cands.append(self.gone_since[p.sid] + WAITING_LEAVE_MS)
+            return min(cands) if cands else None
+        if self.is_over:
+            return None
         if self.state.phase == Phase.PLACING and self.placement_deadline_ms is not None:
             cands.append(self.placement_deadline_ms)
         running = self._running_seat()
         if running is not None:
             cands.append(self.turn_started_ms + self.clocks[running])
-        for since in self.disconnected_since.values():
-            if since is not None and now_ms() < since + GRACE_MS:
-                cands.append(since + GRACE_MS)  # so "claim win" shows up on time
+        t = now_ms()
+        for seat, p in self.players.items():
+            since = self.gone_since.get(p.sid)
+            if since is not None and not self._is_out(seat) and t < since + GRACE_MS:
+                cands.append(since + GRACE_MS)  # so "claim" shows up on time
         return min(cands) if cands else None
 
     # ---------- player actions ----------
@@ -235,21 +307,26 @@ class Room:
         if self.check_timeouts():
             return
         kind = msg.get("t")
+
+        if self.state is None:
+            if kind == "cancel" and self.joined and self.joined[0].sid == sid and not self.cancelled:
+                self.cancelled = True
+                self.ended_at = time.time()
+                return
+            if kind == "leave" and self.has_joined(sid) and self.joined[0].sid != sid:
+                self.joined = [p for p in self.joined if p.sid != sid]
+                return
+            raise GameError("Esperando jugadores." if self.has_joined(sid) else "No estás en esta partida.")
+
         seat = self.seat_of(sid)
-
-        if kind == "cancel":
-            if seat is None or self.state is not None or self.cancelled:
-                raise GameError("No se puede cancelar.")
-            self.cancelled = True
-            self.ended_at = time.time()
-            return
-
         if seat is None:
             raise GameError("Estás mirando la partida como espectador.")
 
         if kind == "rematch":
             self._rematch(seat)
             return
+        if self.is_over:
+            raise GameError("La partida terminó.")
         if kind == "resign":
             self._resign(seat)
             return
@@ -257,41 +334,26 @@ class Room:
             self._claim(seat)
             return
 
-        if self.state is None:
-            raise GameError("Esperando rival.")
-        if self.is_over:
-            raise GameError("La partida terminó.")
-
         try:
             if kind == "place":
-                self._place(seat, _pos(msg))
+                self.state = apply_place_pawn(self.state, seat, _pos(msg))
+                if self.state.phase == Phase.ACTIVE:
+                    self._on_start(now_ms())
             elif kind == "move":
-                self._move_or_wall(seat, lambda st: apply_move_pawn(st, seat, _pos(msg)),
-                                   lambda: {"kind": "move", "x": msg["x"], "y": msg["y"],
-                                            "san": notation.square(int(msg["x"]), int(msg["y"]))})
+                to = _pos(msg)
+                self._move_or_wall(seat, lambda st: apply_move_pawn(st, seat, to),
+                                   {"kind": "move", "x": to.x, "y": to.y, "san": notation.square(to.x, to.y)})
             elif kind == "wall":
                 w = _wall(msg)
                 self._move_or_wall(seat, lambda st: apply_place_wall(st, seat, w),
-                                   lambda: {"kind": "wall", "x": w.x, "y": w.y, "o": w.o,
-                                            "san": notation.wall(w.x, w.y, w.o)})
+                                   {"kind": "wall", "x": w.x, "y": w.y, "o": w.o,
+                                    "san": notation.wall(w.x, w.y, w.o)})
             else:
                 raise GameError("Acción desconocida.")
         except ValueError as e:
             raise GameError(ENGINE_ERRORS.get(str(e), "Acción inválida.")) from None
 
-    def _place(self, seat: Seat, pos: Pos) -> None:
-        self.state = apply_place_pawn(self.state, seat, pos)
-        if self.state.phase == Phase.ACTIVE:
-            # Positions are revealed now; record both placements in order.
-            for s in SEATS:
-                p = self.state.players[s].pawn.pos
-                self.history.append({"seat": s.value, "kind": "place", "x": p.x, "y": p.y,
-                                     "san": notation.square(p.x, p.y)})
-            self.placement_deadline_ms = None
-            self.turn_started_ms = now_ms()
-
-    def _move_or_wall(self, seat: Seat, apply: Callable[[GameState], GameState],
-                      entry: Callable[[], dict]) -> None:
+    def _move_or_wall(self, seat: Seat, apply: Callable[[GameState], GameState], entry: dict) -> None:
         if self.state.phase != Phase.ACTIVE:
             raise ValueError("phase_restriction")
         if current_seat(self.state) != seat:
@@ -305,43 +367,51 @@ class Room:
         self.state = new_state
         finished = new_state.phase == Phase.FINISHED
         self.clocks[seat] = left if finished else left + self.inc_ms  # no increment on the winning move
-        e = entry()
-        e.update(seat=seat.value, clock_ms=self.clocks[seat])
-        self.history.append(e)
+        self.history.append({**entry, "seat": seat.value, "clock_ms": self.clocks[seat]})
         if finished:
-            self.turn_started_ms = None
             self._end()
         else:
             self.turn_started_ms = t
 
     def _resign(self, seat: Seat) -> None:
-        if self.state is None or self.is_over:
-            raise GameError("No hay partida en curso.")
-        if self.state.phase == Phase.PLACING:
-            self.state = abort_game(self.state, "cancelled")
-        else:
-            self.state = finish_game(self.state, other(seat), "resign")
-        self._end()
+        if self.n == 2 and self.state.phase == Phase.PLACING:
+            self.state = abort_game(self.state, "cancelled")  # nothing was played yet
+            self._end()
+            return
+        try:
+            self._eliminate(seat, "resign")
+        except ValueError as e:
+            raise GameError(ENGINE_ERRORS.get(str(e), "No se puede abandonar.")) from None
 
-    def claim_in_ms(self, seat: Seat) -> Optional[int]:
-        """Ms until `seat` may claim the win over a disconnected opponent (None = n/a)."""
-        if self.state is None or self.is_over:
+    def _claimable(self, seat: Seat, t: int) -> list[tuple[Seat, int]]:
+        """(opponent, ms left until claimable) for every active opponent who is disconnected."""
+        out = []
+        for opp, p in self.players.items():
+            if opp == seat or self._is_out(opp) or self.sid_connected(p.sid):
+                continue
+            since = self.gone_since.get(p.sid)
+            if since is not None:
+                out.append((opp, max(0, since + GRACE_MS - t)))
+        return out
+
+    def claim_in_ms(self, seat: Optional[Seat]) -> Optional[int]:
+        """Ms until `seat` may claim over disconnected opponents (None = nothing to claim)."""
+        if seat is None or self.state is None or self.is_over or self._is_out(seat):
             return None
-        opp = other(seat)
-        since = self.disconnected_since.get(opp)
-        if since is None or self.is_connected(opp):
-            return None
-        return max(0, since + GRACE_MS - now_ms())
+        c = self._claimable(seat, now_ms())
+        return min(ms for _, ms in c) if c else None
 
     def _claim(self, seat: Seat) -> None:
-        left = self.claim_in_ms(seat)
-        if left is None or left > 0:
-            raise GameError("Todavía no podés reclamar la victoria.")
-        if self.state.phase == Phase.PLACING:
-            self.state = abort_game(self.state, "abandon")
-        else:
-            self.state = finish_game(self.state, seat, "abandon")
-        self._end()
+        if self._is_out(seat):
+            raise GameError("Ya estás fuera de la partida.")
+        t = now_ms()
+        ready = [opp for opp, ms in self._claimable(seat, t) if ms == 0]
+        if not ready:
+            raise GameError("Todavía no se puede reclamar.")
+        for opp in ready:
+            if self.is_over:
+                break
+            self._eliminate(opp, "abandon", t)
 
     def _rematch(self, seat: Seat) -> None:
         if not self.is_over or self.cancelled:
@@ -349,21 +419,18 @@ class Room:
         if self.rematch_id is not None:
             return
         self.rematch_offers.add(seat)
-        if len(self.rematch_offers) == len(SEATS):
+        if len(self.rematch_offers) == len(self.players):
             self.rematch_id = self._on_rematch(self).id
 
     # ---------- connections ----------
     def connect(self, ws: Any, sid: str) -> None:
         self.sockets[ws] = sid
-        seat = self.seat_of(sid)
-        if seat is not None:
-            self.disconnected_since[seat] = None
+        self.gone_since.pop(sid, None)
 
     def disconnect(self, ws: Any) -> None:
         sid = self.sockets.pop(ws, None)
-        seat = self.seat_of(sid) if sid else None
-        if seat is not None and not self.is_connected(seat):
-            self.disconnected_since[seat] = now_ms()
+        if sid and not self.sid_connected(sid) and (self.seat_of(sid) or self.has_joined(sid)):
+            self.gone_since[sid] = now_ms()
 
     # ---------- views ----------
     def view(self, sid: str) -> dict[str, Any]:
@@ -371,7 +438,7 @@ class Room:
         you = self.seat_of(sid)
         st = self.state
         seats: dict[str, Any] = {}
-        for s in SEATS:
+        for s in self.seats:
             pl = self.players.get(s)
             ps = st.players[s] if st else None
             placed = bool(ps and ps.pawn.status == "onboard" and ps.pawn.pos)
@@ -382,43 +449,55 @@ class Room:
             seats[s.value] = {
                 "name": pl.name if pl else None,
                 "connected": self.is_connected(s),
-                "walls_left": ps.walls_left if ps else (10 if len(SEATS) == 2 else 5),
+                "walls_left": ps.walls_left if ps else self.walls_each,
                 "pawn": pawn,
                 "placed": placed,
+                "out": self.out_reasons.get(s),
                 "clock_ms": self.clock_now(s, t),
             }
 
         turn = None
         legal: list[dict[str, int]] = []
+        entry: list[dict[str, int]] = []
         if st is not None and st.phase == Phase.ACTIVE:
             turn = current_seat(st).value
             if you is not None and current_seat(st) == you:
                 me = st.players[you].pawn.pos
                 legal = [{"x": p.x, "y": p.y}
                          for p in legal_pawn_moves(me, st.players, walls_to_set(st.walls))]
+        if st is not None and st.phase == Phase.PLACING and you is not None \
+                and st.players[you].pawn.status == "offboard":
+            entry = [{"x": c.x, "y": c.y} for c in entry_cells(st, you)]
 
         result = None
-        if self.phase in ("finished", "aborted"):
+        if self.is_over:
             result = {
                 "winner": st.winner.value if st is not None and st.winner else None,
                 "reason": "cancelled" if self.cancelled else (st.end_reason if st else None),
             }
 
+        running = self._running_seat()
         return {
             "t": "state",
             "id": self.id,
             "tc": self.tc,
             "category": category(self.tc),
+            "n": self.n,
+            "order": [s.value for s in self.seats],
             "phase": self.phase,
             "you": you.value if you else None,
+            "joined": self.has_joined(sid),
+            "creator": bool(self.joined) and self.joined[0].sid == sid,
+            "waiting": [p.name for p in self.joined] if st is None else None,
             "seats": seats,
             "turn": turn,
-            "running": (self._running_seat().value if self._running_seat() else None),
+            "running": running.value if running else None,
             "walls": [{"x": w.x, "y": w.y, "o": w.o} for w in (st.walls if st else [])],
             "legal": legal,
+            "entry": entry,
             "placement_ms": (max(0, self.placement_deadline_ms - t)
                              if self.placement_deadline_ms is not None and not self.is_over else None),
-            "claim_ms": self.claim_in_ms(you) if you else None,
+            "claim_ms": self.claim_in_ms(you),
             "history": self.history,
             "result": result,
             "rematch": {"offered": sorted(s.value for s in self.rematch_offers), "id": self.rematch_id},
@@ -488,19 +567,21 @@ class RoomManager:
             if rid not in self.rooms:
                 return rid
 
-    def create(self, tc: str, sid: str, name: str, color: str, public: bool) -> Room:
+    def create(self, tc: str, sid: str, name: str, color: str = "random", public: bool = True,
+               n_players: int = 2) -> Room:
         if tc not in TIME_CONTROLS:
             raise GameError("Ritmo inválido.")
-        room = Room(self._new_id(), tc, public, self._rematch)
-        seat = {"N": Seat.N, "S": Seat.S}.get(color) or random.choice(SEATS)
-        room.add_player(seat, sid, name)
+        room = Room(self._new_id(), tc, n_players, public, self._rematch, creator_color=color)
+        room.join(sid, name)
         self.rooms[room.id] = room
         return room
 
     def _rematch(self, old: Room) -> Room:
-        room = Room(self._new_id(), old.tc, old.public, self._rematch)
-        for seat, p in old.players.items():
-            room.add_player(other(seat), p.sid, p.name)  # swap colors
+        """Same players; everyone moves one seat clockwise (2 players: colors swap)."""
+        room = Room(self._new_id(), old.tc, old.n, old.public, self._rematch)
+        seats = old.seats
+        room.joined = [old.players[s] for s in seats]
+        room.players = {seats[(i + 1) % len(seats)]: old.players[s] for i, s in enumerate(seats)}
         room._start_placing()
         self.rooms[room.id] = room
         room.reschedule()

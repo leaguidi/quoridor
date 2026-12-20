@@ -66,9 +66,9 @@ input[type=text], input:not([type]), input[name=name] { background: var(--panel-
 .pbar { display: flex; align-items: center; gap: .6rem; background: var(--panel); border-radius: var(--radius); padding: .4rem .7rem; }
 .pbar .dot { width: 9px; height: 9px; border-radius: 50%; background: #555; flex: none; }
 .pbar .dot.on { background: var(--good); }
-.pbar .pname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pbar .pname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 3em; }
 .pbar .pname .chip { display: inline-block; width: .8em; height: .8em; border-radius: 50%; margin-right: .4em; vertical-align: -.05em; border: 1px solid #777; }
-.pbar .pwalls { color: var(--accent); letter-spacing: 1px; font-size: .8rem; flex: 1; }
+.pbar .pwalls { color: var(--accent); letter-spacing: 1px; font-size: .8rem; flex: none; }
 .pbar .clock { font: 700 1.5rem var(--mono); background: var(--panel-2); padding: .1rem .6rem; border-radius: 6px; min-width: 5.2ch; text-align: right; }
 .pbar .clock.run { background: #e8eaec; color: #111; }
 .pbar .clock.low.run { background: var(--bad); color: #fff; }
@@ -116,3 +116,36 @@ input[type=text], input:not([type]), input[name=name] { background: var(--panel-
   .game { grid-template-columns: 1fr; }
   .board-col { max-width: 100%; }
 }
+
+/* multiplayer bars */
+.opps { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .5rem; }
+.opps .pbar .clock { font-size: 1.15rem; }
+.pbar.turn { box-shadow: inset 0 0 0 2px var(--accent); }
+.pbar.out { opacity: .45; }
+.pbar.out .pname { text-decoration: line-through; }
+.chip-E { background: #d9534f; }
+.chip-W { background: #3b7dd8; }
+.pawn-E { fill: #d9534f; stroke: #5a1c1a; }
+.pawn-W { fill: #3b7dd8; stroke: #12305a; }
+.moves.multi { grid-template-columns: 2.5em 1fr; }
+
+/* central overlay over the board */
+.board-wrap { position: relative; }
+.overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.overlay[hidden] { display: none; }
+.ov-card { position: relative; pointer-events: auto; background: rgba(20, 24, 28, .92); border: 1px solid #3a444e; border-radius: 12px; padding: 1.2rem 1.6rem; text-align: center; max-width: 86%; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.ov-card.passive { pointer-events: none; }
+.ov-title { font-size: clamp(1.2rem, 3.2vw, 1.9rem); font-weight: 800; }
+.ov-count { font: 800 clamp(2.4rem, 9vw, 4.5rem)/1 var(--mono); color: var(--accent); margin: .4rem 0; }
+.ov-count:empty { display: none; }
+.ov-sub { color: var(--muted); font-size: 1rem; }
+.ov-sub:empty { display: none; }
+.ov-actions { display: flex; gap: .5rem; justify-content: center; margin-top: .9rem; flex-wrap: wrap; }
+.ov-actions:empty { display: none; }
+.ov-card.win .ov-title { color: var(--good); }
+.ov-card.lose .ov-title { color: var(--bad); }
+.ov-close { position: absolute; top: .3rem; right: .5rem; background: none; border: 0; color: var(--muted); font-size: 1.4rem; cursor: pointer; }
+.ov-close[hidden] { display: none; }
+.cell.target { fill: #6fa8c8; }
+@keyframes pulse { 50% { fill: #8cc3df; } }
+.cell.target { animation: pulse 1.2s ease-in-out infinite; }

@@ -9,7 +9,13 @@
         <input name="name" value="{{ name if name != 'Anónimo' else '' }}" maxlength="20" placeholder="Anónimo" autocomplete="nickname">
       </label>
       <fieldset class="colors">
-        <legend>Color</legend>
+        <legend>Jugadores</legend>
+        <label><input type="radio" name="players" value="2" checked> 2</label>
+        <label><input type="radio" name="players" value="3"> 3</label>
+        <label><input type="radio" name="players" value="4"> 4</label>
+      </fieldset>
+      <fieldset class="colors" id="color-choice">
+        <legend>Tu color <small class="muted">(solo en partidas de 2; con 3 o 4 se sortea)</small></legend>
         <label><input type="radio" name="color" value="random" checked> Al azar</label>
         <label><input type="radio" name="color" value="N"> Blanco <small>(mueve primero)</small></label>
         <label><input type="radio" name="color" value="S"> Negro</label>
@@ -33,10 +39,11 @@
     <h2>Cómo se juega</h2>
     <ul>
       <li>Llevá tu peón a la fila del lado contrario antes que tu rival.</li>
-      <li>En tu turno: <b>mové</b> el peón una casilla o <b>poné una pared</b> (tenés 10).</li>
+      <li>En tu turno: <b>mové</b> el peón una casilla o <b>poné una pared</b> (10 paredes con 2 jugadores, 7 con 3, 5 con 4).</li>
       <li>Las paredes bloquean el paso, pero nunca pueden encerrar del todo a nadie.</li>
       <li>Si el rival está pegado a vos, podés saltarlo (o ir en diagonal si atrás hay una pared).</li>
-      <li>Al empezar, los dos eligen a la vez y en secreto dónde arrancar en su primera fila (20 s).</li>
+      <li>Al empezar, todos eligen a la vez y en secreto dónde arrancar en su primera fila (20 s). Si no elegís, arrancás en el centro.</li>
+      <li>Con 3 o 4 jugadores gana el primero que llega a su lado opuesto. Si a alguien se le acaba el tiempo o abandona, queda afuera y los demás siguen.</li>
     </ul>
   </section>
 </div>

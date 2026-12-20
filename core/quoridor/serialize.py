@@ -37,6 +37,7 @@ def state_to_dict(state: GameState) -> dict:
         "walls": [wall_to_dict(w) for w in state.walls],
         "winner": state.winner.value if state.winner else None,
         "end_reason": state.end_reason,
+        "eliminated": [s.value for s in state.eliminated],
     }
 
 def state_from_dict(d: dict) -> GameState:
@@ -61,4 +62,5 @@ def state_from_dict(d: dict) -> GameState:
         walls=[wall_from_dict(w) for w in d["walls"]],
         winner=(Seat(d["winner"]) if d.get("winner") else None),
         end_reason=d.get("end_reason"),
+        eliminated=tuple(Seat(s) for s in d.get("eliminated", [])),
     )

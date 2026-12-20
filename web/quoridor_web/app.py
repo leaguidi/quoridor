@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .rooms import TIME_CONTROLS, GameError, RoomManager, category
+from .rooms import PLAYER_COUNTS, TIME_CONTROLS, GameError, RoomManager, category
 
 log = logging.getLogger("quoridor_web")
 
@@ -99,11 +99,11 @@ async def lobby(request: Request):
 
 @app.post("/new")
 async def new_game(request: Request, tc: str = Form(...), color: str = Form("random"),
-                   private: str | None = Form(None), name: str = Form("")):
-    if tc not in TIME_CONTROLS:
+                   private: str | None = Form(None), name: str = Form(""), players: int = Form(2)):
+    if tc not in TIME_CONTROLS or players not in PLAYER_COUNTS:
         return RedirectResponse("/", status_code=303)
     nm = clean_name(name)
-    room = manager.create(tc, request.state.sid, nm, color, public=private is None)
+    room = manager.create(tc, request.state.sid, nm, color, public=private is None, n_players=players)
     resp = RedirectResponse(f"/g/{room.id}", status_code=303)
     _remember_name(resp, request, nm)
     return resp
@@ -114,11 +114,10 @@ async def game_page(request: Request, rid: str):
     room = manager.get(rid)
     if room is None:
         return templates.TemplateResponse(request, "404.html", {}, status_code=404)
-    seat = room.seat_of(request.state.sid)
+    sid = request.state.sid
     return templates.TemplateResponse(request, "game.html", {
         "room": room,
-        "seat": seat.value if seat else None,
-        "can_join": room.phase == "waiting" and seat is None,
+        "can_join": room.phase == "waiting" and not room.has_joined(sid) and len(room.joined) < room.n,
         "name": clean_name(request.cookies.get(NAME_COOKIE)),
     })
 
