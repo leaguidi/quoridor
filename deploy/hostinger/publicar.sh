@@ -9,7 +9,7 @@ if [ -n "$(git status --porcelain)" ]; then
   echo "Hay cambios sin commitear; se publica solo lo commiteado (HEAD)." >&2
 fi
 
-PY="$(realpath -m "${PY:-.venv/bin/python}")"
+PY="$(realpath -ms "${PY:-.venv/bin/python}")"
 if [ -x "$PY" ]; then
   (cd core && "$PY" -m pytest -q -p no:cacheprovider)
   (cd web && "$PY" -m pytest -q -p no:cacheprovider -W ignore)
