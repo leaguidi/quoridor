@@ -348,6 +348,10 @@
 
   function fmt(ms) {
     ms = Math.max(0, ms);
+    if (S && S.free) {  // time used, counting up: m:ss or h:mm:ss
+      const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s2 = String(t % 60).padStart(2, "0");
+      return h ? `${h}:${String(m).padStart(2, "0")}:${s2}` : `${m}:${s2}`;
+    }
     if (ms < 10000) return (ms / 1000).toFixed(1);
     const t = Math.ceil(ms / 1000);
     return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
@@ -360,11 +364,11 @@
       const el = performance.now() - recvAt;
       for (const bar of document.querySelectorAll(".pbar[data-seat]")) {
         const seat = bar.dataset.seat, run = S.running === seat;
-        const ms = S.seats[seat].clock_ms - (run ? el : 0);
+        const ms = S.seats[seat].clock_ms + (run ? (S.free ? el : -el) : 0);
         const c = bar.querySelector(".clock");
         c.textContent = fmt(ms);
         c.classList.toggle("run", run);
-        c.classList.toggle("low", ms < 10000);
+        c.classList.toggle("low", !S.free && ms < 10000);
       }
       if (S.phase === "placing") { drawStatus(); drawOverlay(); }
       if (S.claim_ms !== null && S.claim_ms > 0) {
@@ -521,6 +525,13 @@
   }
   $("ov-close").addEventListener("click", () => { overlayDismissed = true; drawOverlay(); });
 
+  // Move list keeps showing the latest move, unless the player scrolled up to read older ones.
+  let movesStick = true;
+  $("moves").addEventListener("scroll", (e) => {
+    const o = e.target; movesStick = o.scrollHeight - o.scrollTop - o.clientHeight < 30;
+  }, { passive: true });
+  new ResizeObserver(() => { const o = $("moves"); if (movesStick) o.scrollTop = o.scrollHeight; }).observe($("moves"));
+
   function drawMoves() {
     const ol = $("moves");
     ol.replaceChildren();
@@ -554,6 +565,7 @@
       plays.forEach((h, i) => { const li = document.createElement("li"); li.append(cell(`${i + 1}.`), withChip(h)); ol.append(li); });
     }
     ol.scrollTop = ol.scrollHeight;
+    if (movesStick) ol.scrollTop = ol.scrollHeight;
   }
 
   function drawShare() {

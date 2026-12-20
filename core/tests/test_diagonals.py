@@ -32,11 +32,30 @@ def setup_diagonal_case(block_direct_jump: bool):
         st = replace(st, turn_index=0)
     return st
 
-def test_diagonal_allowed_when_direct_jump_blocked():
+def test_no_diagonal_when_direct_jump_blocked():
+    # Straight jump walled off: no diagonal escape, N has to go another way.
     st = setup_diagonal_case(block_direct_jump=True)
-    # Now N should be able to go diagonally to (3,5) or (5,5) depending on walls (none besides jump block)
-    st2 = apply_move_pawn(st, Seat.N, Pos(3,5))
-    assert st2.players[Seat.N].pawn.pos == Pos(3,5)
+    for p in (Pos(3, 5), Pos(5, 5), Pos(4, 6)):
+        with pytest.raises(ValueError) as e:
+            apply_move_pawn(st, Seat.N, p)
+        assert str(e.value) == "illegal_move"
+    from quoridor.moves import legal_pawn_moves
+    from quoridor.graph import walls_to_set
+    got = legal_pawn_moves(Pos(4, 4), st.players, walls_to_set(st.walls))
+    assert {(p.x, p.y) for p in got} == {(3, 4), (5, 4), (4, 3)}
+
+
+def test_no_diagonal_at_board_edge():
+    # S pawn on the last row right in front of N: jumping would leave the board -> no move that way.
+    st = setup_diagonal_case(block_direct_jump=False)
+    st = replace(st, players={
+        **st.players,
+        Seat.N: replace(st.players[Seat.N], pawn=PawnState("onboard", Pos(4, 7))),
+        Seat.S: replace(st.players[Seat.S], pawn=PawnState("onboard", Pos(4, 8))),
+    })
+    with pytest.raises(ValueError):
+        apply_move_pawn(st, Seat.N, Pos(3, 8))
+
 
 def test_diagonal_not_allowed_when_direct_jump_available():
     st = setup_diagonal_case(block_direct_jump=False)

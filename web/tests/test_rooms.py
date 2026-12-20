@@ -275,3 +275,19 @@ def test_game_ends_at_first_goal_multi(clock):
     for seat in (Seat.N, Seat.E):
         with pytest.raises(GameError):
             r.act(sid[seat], {"t": "wall", "x": 0, "y": 3, "o": "H"})
+
+
+def test_free_game_clock_counts_up_and_never_flags(clock):
+    m, r = started(clock, "libre")
+    place_both(r)
+    v = r.view("x")
+    assert v["free"] and v["seats"]["N"]["clock_ms"] == 0
+    clock["ms"] += 2 * 3600_000  # two hours thinking: no flag fall
+    assert not r.check_timeouts() and r.next_deadline_ms() is None
+    assert r.view("x")["seats"]["N"]["clock_ms"] == 2 * 3600_000
+    r.act("sid-N", {"t": "move", "x": 4, "y": 1})
+    assert r.clocks[Seat.N] == 2 * 3600_000  # time used, no increment
+    clock["ms"] += 7_000
+    assert r.view("x")["seats"]["S"]["clock_ms"] == 7_000
+    assert r.view("x")["seats"]["N"]["clock_ms"] == 2 * 3600_000  # frozen while S thinks
+    assert rooms.category("libre") == "sin reloj" and rooms.tc_label("libre") == "Libre"

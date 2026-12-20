@@ -52,6 +52,7 @@ Transitions:
 ## Clocks
 - Each player has a clock with a base time plus an increment per move (Fischer), e.g. `3+2` = 3 minutes + 2 s per move.
 - Available: `1+0`, `3+0`, `3+2`, `5+0`, `5+3`, `10+0`, `10+5`.
+- `libre` (free game): no time limit. Each clock counts **up** the time that player has used; nobody loses on time (resigning and disconnect claims still apply).
 - Categories by estimated duration `base + 40 × increment`: < 3 min bullet, < 8 min blitz, otherwise rapid.
 - The clock starts when the phase becomes `active`. The server's clock is authoritative.
 - If a player's clock reaches 0 on their turn, they lose (`timeout`). An illegal action costs no time.
@@ -72,9 +73,7 @@ A normal move is to an orthogonally adjacent cell if:
 ### Jumps
 If there is an adjacent pawn in the intended direction:
 - If the cell directly behind that pawn in the same direction exists, is not blocked, and is unoccupied, you may jump to it.
-- If the direct jump is not possible (blocked by wall or edge), diagonal moves around that adjacent pawn are allowed, subject to walls/edges.
-
-Diagonal moves are only available as the alternative when a direct jump is not possible in that adjacency scenario.
+- Jumps are only in a straight line. If the cell behind is off the board, separated by a wall, or occupied, you cannot jump in that direction (there are **no diagonal moves**): move another way or place a wall.
 
 ## Walls
 Walls are placed between cells and block movement edges.

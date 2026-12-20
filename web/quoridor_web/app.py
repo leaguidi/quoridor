@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .rooms import PLAYER_COUNTS, TIME_CONTROLS, GameError, RoomManager, category
+from .rooms import PLAYER_COUNTS, TIME_CONTROLS, GameError, RoomManager, category, tc_label
 
 log = logging.getLogger("quoridor_web")
 
@@ -61,7 +61,7 @@ def static_url(path: str) -> str:
     return f"/static/{path}?v={v}"
 
 
-templates.env.globals.update(site_name=SITE_NAME, category=category, static_url=static_url)
+templates.env.globals.update(site_name=SITE_NAME, category=category, tc_label=tc_label, static_url=static_url)
 
 
 def clean_name(raw: str | None) -> str:

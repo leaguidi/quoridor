@@ -50,7 +50,7 @@ def legal_pawn_moves(
 ) -> List[Pos]:
     """
     Compute all legal destinations for a pawn move from from_pos,
-    considering: walls + other pawns (jump + diagonal rules).
+    considering: walls + other pawns (straight jump only, no diagonals).
     """
     occ = occupied_positions(players)
 
@@ -69,42 +69,15 @@ def legal_pawn_moves(
             dests.append(adj)
             continue
 
-        # Adjacent occupied => jump or diagonals
+        # Adjacent occupied => only a straight jump over it. No diagonals: if the cell
+        # behind is off the board, walled off or occupied, that direction is simply closed.
         behind = _step(adj, dx, dy)
-        direct_jump_ok = (
+        if (
             in_bounds(behind)
             and not is_edge_blocked(adj, behind, walls_set)
             and (behind.x, behind.y) not in occ
-        )
-
-        if direct_jump_ok:
+        ):
             dests.append(behind)
-            continue
-
-        # Direct jump not possible => diagonals around the adjacent pawn
-        # If moving vertically (dx=0), diagonals are left/right of adj.
-        # If moving horizontally (dy=0), diagonals are up/down of adj.
-        if dx == 0:  # vertical attempt, diagonals are (±1, 0) from adj
-            for sx in (-1, 1):
-                diag = _step(adj, sx, 0)
-                if not in_bounds(diag):
-                    continue
-                # must be able to move from adj to diag (respect walls)
-                if is_edge_blocked(adj, diag, walls_set):
-                    continue
-                if (diag.x, diag.y) in occ:
-                    continue
-                dests.append(diag)
-        else:  # horizontal attempt, diagonals are (0, ±1) from adj
-            for sy in (-1, 1):
-                diag = _step(adj, 0, sy)
-                if not in_bounds(diag):
-                    continue
-                if is_edge_blocked(adj, diag, walls_set):
-                    continue
-                if (diag.x, diag.y) in occ:
-                    continue
-                dests.append(diag)
 
     # de-dup in case same square appears via different path (rare but safe)
     uniq = []

@@ -23,8 +23,8 @@
       <label class="check"><input type="checkbox" name="private" value="1"> Privada (solo con link, no aparece en el lobby)</label>
       <div class="tc-grid">
         {% for tc in time_controls %}
-        <button class="tc" type="submit" name="tc" value="{{ tc }}">
-          <span class="tc-time">{{ tc }}</span><span class="tc-cat">{{ category(tc) }}</span>
+        <button class="tc{{ ' tc-free' if tc == 'libre' else '' }}" type="submit" name="tc" value="{{ tc }}">
+          <span class="tc-time">{{ '∞' if tc == 'libre' else tc }}</span><span class="tc-cat">{{ "libre · sin reloj" if tc == "libre" else category(tc) }}</span>
         </button>
         {% endfor %}
       </div>
@@ -41,7 +41,7 @@
       <li>Llevá tu peón a la fila del lado contrario antes que tu rival.</li>
       <li>En tu turno: <b>mové</b> el peón una casilla o <b>poné una pared</b> (10 paredes con 2 jugadores, 7 con 3, 5 con 4).</li>
       <li>Las paredes bloquean el paso, pero nunca pueden encerrar del todo a nadie.</li>
-      <li>Si el rival está pegado a vos, podés saltarlo (o ir en diagonal si atrás hay una pared).</li>
+      <li>Si un rival está pegado a vos, podés saltarlo en línea recta. Si atrás hay una pared, el borde u otro peón, no se puede saltar: tenés que ir por otro lado.</li>
       <li>Al empezar, todos eligen a la vez y en secreto dónde arrancar en su primera fila (20 s). Si no elegís, arrancás en el centro.</li>
       <li>Con 3 o 4 jugadores gana el primero que llega a su lado opuesto. Si a alguien se le acaba el tiempo o abandona, queda afuera y los demás siguen.</li>
     </ul>

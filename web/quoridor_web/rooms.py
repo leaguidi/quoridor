@@ -45,11 +45,19 @@ TIME_CONTROLS: dict[str, tuple[int, int]] = {
     "5+3": (300, 3),
     "10+0": (600, 0),
     "10+5": (600, 5),
+    "libre": (0, 0),  # no limit: each clock counts UP (time used), nobody loses on time
 }
+FREE_TC = "libre"
 PLAYER_COUNTS = (2, 3, 4)
 
 
+def tc_label(tc: str) -> str:
+    return "Libre" if tc == FREE_TC else tc
+
+
 def category(tc: str) -> str:
+    if tc == FREE_TC:
+        return "sin reloj"
     base, inc = TIME_CONTROLS[tc]
     est = base + 40 * inc  # lichess-style estimated duration
     if est < 180:
@@ -119,6 +127,7 @@ class Room:
         base, inc = TIME_CONTROLS[tc]
         self.base_ms = base * 1000
         self.inc_ms = inc * 1000
+        self.free = tc == FREE_TC  # clocks hold time USED and only go up
         self.public = public
         self.creator_color = creator_color
         self.created_at = time.time()
@@ -189,7 +198,7 @@ class Room:
         t = now_ms() if t is None else t
         ms = self.clocks[seat]
         if self._running_seat() == seat:
-            ms -= t - self.turn_started_ms
+            ms += (t - self.turn_started_ms) if self.free else -(t - self.turn_started_ms)
         return max(0, ms)
 
     # ---------- lifecycle ----------
@@ -273,7 +282,7 @@ class Room:
                 self._on_start(t)
                 return True
         running = self._running_seat()
-        if running is not None and self.clock_now(running, t) <= 0:
+        if running is not None and not self.free and self.clock_now(running, t) <= 0:
             self._eliminate(running, "timeout", t)
             self.clocks[running] = 0
             return True
@@ -293,7 +302,7 @@ class Room:
         if self.state.phase == Phase.PLACING and self.placement_deadline_ms is not None:
             cands.append(self.placement_deadline_ms)
         running = self._running_seat()
-        if running is not None:
+        if running is not None and not self.free:
             cands.append(self.turn_started_ms + self.clocks[running])
         t = now_ms()
         for seat, p in self.players.items():
@@ -360,7 +369,7 @@ class Room:
             raise ValueError("not_your_turn")
         t = now_ms()
         left = self.clock_now(seat, t)
-        if left <= 0:
+        if left <= 0 and not self.free:
             self.check_timeouts()
             return
         new_state = apply(self.state)  # raises ValueError if illegal: no time charged
@@ -486,6 +495,7 @@ class Room:
             "t": "state",
             "id": self.id,
             "tc": self.tc,
+            "free": self.free,
             "category": category(self.tc),
             "n": self.n,
             "order": [s.value for s in self.seats],

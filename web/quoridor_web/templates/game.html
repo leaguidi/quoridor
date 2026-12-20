@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ room.tc }} · {{ site_name }}{% endblock %}
+{% block title %}{{ tc_label(room.tc) }} · {{ site_name }}{% endblock %}
 {% block main %}
 <div class="game" id="game" data-id="{{ room.id }}">
   <div class="board-col">
@@ -20,7 +20,7 @@
     <div id="me"></div>
   </div>
   <aside class="side panel">
-    <div class="meta"><span class="mono">{{ room.tc }}</span> · {{ category(room.tc) }} · {{ room.n }} jugadores · {{ 'pública' if room.public else 'privada' }}</div>
+    <div class="meta"><span class="mono">{{ tc_label(room.tc) }}</span> · {{ category(room.tc) }} · {{ room.n }} jugadores · {{ 'pública' if room.public else 'privada' }}</div>
     <div id="status" class="status">Conectando…</div>
     {% if can_join %}
     <form id="join" method="post" action="/g/{{ room.id }}/join" class="join">

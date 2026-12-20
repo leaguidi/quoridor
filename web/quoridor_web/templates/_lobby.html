@@ -7,7 +7,7 @@
   {% set mine = r.has_joined(sid) %}
   <tr>
     <td>{{ r.names()|join(", ") }}</td>
-    <td class="mono">{{ r.tc }}</td>
+    <td class="mono">{{ tc_label(r.tc) }}</td>
     <td>{{ r.joined|length }}/{{ r.n }} jug.</td>
     <td class="right">
       {% if mine %}<a class="btn small ghost" href="/g/{{ r.id }}">{{ "Tu desafío" if r.joined[0].sid == sid else "Esperando" }}</a>
@@ -24,7 +24,7 @@
   {% for r in live %}
   <tr>
     <td>{{ r.names()|join(" · ") }}</td>
-    <td class="mono">{{ r.tc }}</td>
+    <td class="mono">{{ tc_label(r.tc) }}</td>
     <td class="right"><a class="btn small ghost" href="/g/{{ r.id }}">Mirar</a></td>
   </tr>
   {% endfor %}

@@ -86,7 +86,7 @@ input[type=text], input:not([type]), input[name=name] { background: var(--panel-
 .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .actions:empty { display: none; }
 .toast { background: #3a2424; color: #ffd6d6; border-radius: 6px; padding: .5rem .7rem; font-size: .9rem; }
-.moves { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; font-family: var(--mono); display: grid; grid-template-columns: 2.5em 1fr 1fr; background: var(--panel-2); border-radius: 6px; }
+.moves { margin: 0; padding: 0; list-style: none; height: 9.6em; flex: none; align-content: start; overflow-y: auto; overscroll-behavior: contain; font-family: var(--mono); display: grid; grid-template-columns: 2.5em 1fr 1fr; background: var(--panel-2); border-radius: 6px; }
 .moves:empty { display: none; }
 .moves li { display: contents; }
 .moves li > span { padding: .2rem .4rem; }
@@ -170,18 +170,21 @@ input[type=text], input:not([type]), input[name=name] { background: var(--panel-
   main:has(> .game) { max-width: 1700px; padding-top: .8rem; padding-bottom: .8rem; }
   .game {
     --side: 340px;
+    --bw: min(calc(100vw - var(--side) - 4rem), calc(100vh - 5.2rem));
+    height: var(--bw);  /* whole game = board height: nothing below grows the page */
     grid-template-columns: auto var(--side);
     grid-template-rows: auto minmax(0, 1fr) auto auto;
     grid-template-areas: "board opps" "board side" "board tools" "board me";
     justify-content: center; align-items: stretch; column-gap: 1.2rem; row-gap: .6rem;
   }
   .board-col { display: contents; }
-  .board-wrap { grid-area: board; width: min(calc(100vw - var(--side) - 4rem), calc(100vh - 5.2rem)); }
+  .board-wrap { grid-area: board; width: var(--bw); }
   .opps { grid-area: opps; grid-template-columns: 1fr; }
   .tools { grid-area: tools; }
   #me { grid-area: me; }
-  .side { grid-area: side; min-height: 0; overflow: auto; }
-  .moves { max-height: none; }
+  .side { grid-area: side; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .side > * { flex: none; }
+  .moves { flex: 1 1 0; min-height: 4em; height: auto; }
 }
 
 /* phones: no zoom (double tap / pinch / focusing an input), safe areas for the installed app */
@@ -197,3 +200,4 @@ body { padding-bottom: env(safe-area-inset-bottom); overscroll-behavior-y: none;
 #ios-install { border: 1px solid #3a444e; color: var(--text); max-width: 340px; }
 #ios-install::backdrop { background: rgba(0, 0, 0, .6); }
 #ios-install ol { padding-left: 1.2rem; }
+.tc.tc-free .tc-time { font-size: 1.9rem; line-height: 1; }
