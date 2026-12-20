@@ -17,8 +17,6 @@
   let S = null;          // last state from server
   let recvAt = 0;        // performance.now() when S arrived
   let prevPhase = null;
-  let preview = null;    // {x,y,o} logical wall being previewed
-  let touchArmed = null; // key of wall armed by first tap (touch)
   let ws = null, retry = 0, toastTimer = null, claimSecs = null;
   let overlayDismissed = false, flash = null, flashTimer = null;
   let showPreview = false; // grey hints: your possible moves while waiting
@@ -59,71 +57,159 @@
   const key = (w) => `${w.x},${w.y},${w.o}`;
   const seatLabel = (s) => `${S.seats[s].name || COLOR[s]} (${COLOR[s]})`;
 
-  // ---------- local wall sanity (overlap / cross); path check is server-side ----------
+  // ---------- wall validity (same rules as the server, to show red before confirming) ----------
   function wallConflicts(w) {
     const set = new Set(S.walls.map(key));
     const along = w.o === "H" ? [[-1, 0], [0, 0], [1, 0]] : [[0, -1], [0, 0], [0, 1]];
     if (along.some(([a, b]) => set.has(key({ x: w.x + a, y: w.y + b, o: w.o })))) return true;
     return set.has(key({ x: w.x, y: w.y, o: w.o === "H" ? "V" : "H" }));
   }
+  const GOAL = { N: (x, y) => y === 8, S: (x, y) => y === 0, E: (x, y) => x === 0, W: (x, y) => x === 8 };
+  function blocked(set, x, y, nx, ny) {
+    if (nx === x) { const yy = Math.min(y, ny); return set.has(`${x},${yy},H`) || set.has(`${x - 1},${yy},H`); }
+    const xx = Math.min(x, nx); return set.has(`${xx},${y},V`) || set.has(`${xx},${y - 1},V`);
+  }
+  function hasPath(set, seat, start) {
+    const seen = new Set([`${start.x},${start.y}`]), q = [[start.x, start.y]];
+    while (q.length) {
+      const [x, y] = q.shift();
+      if (GOAL[seat](x, y)) return true;
+      for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        const nx = x + dx, ny = y + dy, k = `${nx},${ny}`;
+        if (nx < 0 || ny < 0 || nx > 8 || ny > 8 || seen.has(k) || blocked(set, x, y, nx, ny)) continue;
+        seen.add(k); q.push([nx, ny]);
+      }
+    }
+    return false;
+  }
+  function wallProblem(w) {
+    if (!w) return null;
+    if (me() && me().walls_left <= 0) return "No te quedan paredes.";
+    if (wallConflicts(w)) return "Se superpone o cruza con otra pared.";
+    const set = new Set(S.walls.map(key)); set.add(key(w));
+    for (const seat of S.order) {
+      const p = S.seats[seat].pawn;
+      if (p && !S.seats[seat].out && !hasPath(set, seat, p)) {
+        return seat === S.you ? "Te encerraría: siempre tiene que quedar un camino." : `Encerraría a ${seatLabel(seat)}.`;
+      }
+    }
+    return null;
+  }
+
   const iAmIn = () => S && S.you && !me().out;
-  const canWall = () => S && S.phase === "active" && iAmIn() && S.turn === S.you && me().walls_left > 0;
+  const inPlay = () => S && S.phase === "active" && iAmIn();
+  const myTurn = () => inPlay() && S.turn === S.you;
   const canPlace = () => S && S.phase === "placing" && iAmIn() && !me().placed;
   const isEntry = (c) => S.entry.some((m) => m.x === c.x && m.y === c.y);
   const isLegal = (c) => S && S.legal.some((m) => m.x === c.x && m.y === c.y);
   const isMyPawn = (c) => { const p = me() && me().pawn; return !!p && p.x === c.x && p.y === c.y; };
   const isTarget = (c) => isLegal(c) || (canPlace() && isEntry(c)) || (isMyPawn(c) && S.preview.length > 0);
 
-  // ---------- pointer -> board ----------
+  // ---------- wall tool: mode + orientation + armed wall waiting for confirmation ----------
+  let mode = "pawn";       // "pawn" | "wall"
+  let dispO = "H";         // orientation as seen on screen
+  let armed = null;        // logical wall selected, waiting for "Poner pared"
+  let hover = null;        // logical wall under the mouse in wall mode
+
   function boardPoint(ev) {
     const pt = svg.createSVGPoint();
     pt.x = ev.clientX; pt.y = ev.clientY;
     return pt.matrixTransform(svg.getScreenCTM().inverse());
   }
-  let lastO = "H";
-  function hitTest(p) {
-    if (p.x < 0 || p.y < 0 || p.x > SIZE || p.y > SIZE) return null;
+  const cl7 = (n) => Math.max(0, Math.min(7, n));
+  // Nearest wall center (grid intersection) to the pointer, with the chosen orientation.
+  function snapWall(p, o) {
+    const i = cl7(Math.round((p.x + G / 2) / P) - 1), j = cl7(Math.round((p.y + G / 2) / P) - 1);
+    return rotWall({ x: i, y: j, o }, inv(turns()));
+  }
+  // Exactly on a gap? -> wall with the gap's orientation (shortcut from pawn mode).
+  function gapWall(p) {
     const i = Math.floor(p.x / P), j = Math.floor(p.y / P);
-    const inVGap = i <= 7 && p.x - i * P > C;
-    const inHGap = j <= 7 && p.y - j * P > C;
-    const cl = (n) => Math.max(0, Math.min(7, n));
-    let d = null;
-    if (inHGap && inVGap) d = { x: i, y: j, o: lastO };
-    else if (inHGap) d = { x: cl(Math.round(p.x / P) - 1), y: j, o: "H" };
-    else if (inVGap) d = { x: i, y: cl(Math.round(p.y / P) - 1), o: "V" };
-    if (d) { lastO = d.o; return { wall: rotWall(d, inv(turns())) }; }
-    const [x, y] = rotCell(i, j, inv(turns()));
-    return { cell: { x, y } };
+    const inV = i <= 7 && p.x - i * P > C, inH = j <= 7 && p.y - j * P > C;
+    if (inH && !inV) return rotWall({ x: cl7(Math.round(p.x / P) - 1), y: j, o: "H" }, inv(turns()));
+    if (inV && !inH) return rotWall({ x: i, y: cl7(Math.round(p.y / P) - 1), o: "V" }, inv(turns()));
+    if (inV && inH) return rotWall({ x: i, y: j, o: dispO }, inv(turns()));
+    return null;
+  }
+  function cellAt(p) {
+    if (p.x < 0 || p.y < 0 || p.x > SIZE || p.y > SIZE) return null;
+    const [x, y] = rotCell(Math.floor(p.x / P), Math.floor(p.y / P), inv(turns()));
+    return { x, y };
+  }
+  const onBoard = (p) => p.x >= -1 && p.y >= -1 && p.x <= SIZE + 1 && p.y <= SIZE + 1;
+
+  function setMode(m) {
+    mode = m; hover = null;
+    if (m === "pawn") armed = null;
+    drawPreview(); drawTools();
+  }
+  function rotate() {
+    dispO = dispO === "H" ? "V" : "H";
+    const flip = (w) => w && { ...w, o: w.o === "H" ? "V" : "H" };
+    armed = flip(armed); hover = flip(hover);
+    drawPreview(); drawTools();
+  }
+  function confirmWall() {
+    if (!armed) return;
+    if (!myTurn()) { toast("Esperá tu turno para poner la pared."); return; }
+    const why = wallProblem(armed);
+    if (why) { toast(why); return; }
+    send({ t: "wall", ...armed });
+    armed = null; hover = null; mode = "pawn";
+    drawPreview(); drawTools();
+  }
+  function arm(w) {
+    armed = w; mode = "wall";
+    dispO = rotWall(w, turns()).o;
+    drawPreview(); drawTools();
   }
 
   svg.addEventListener("pointermove", (ev) => {
-    if (ev.pointerType !== "mouse") return;
-    const h = hitTest(boardPoint(ev));
-    const next = h && h.wall && canWall() ? h.wall : null;
-    if ((next && key(next)) !== (preview && key(preview))) { preview = next; drawPreview(); }
-    svg.style.cursor = (h && ((h.wall && canWall()) || (h.cell && isTarget(h.cell)))) ? "pointer" : "default";
-  });
-  svg.addEventListener("pointerleave", () => { if (preview && !touchArmed) { preview = null; drawPreview(); } });
-  svg.addEventListener("click", (ev) => {
-    const h = hitTest(boardPoint(ev));
-    if (!h || !S) return;
-    if (h.cell) {
-      touchArmed = null; preview = null; drawPreview();
-      if (canPlace() && isEntry(h.cell)) send({ t: "place", ...h.cell });
-      else if (canPlace()) toast("Elegí una casilla resaltada de tu primera fila.");
-      else if (isLegal(h.cell)) send({ t: "move", ...h.cell });
-      else if (isMyPawn(h.cell) && S.preview.length) { showPreview = !showPreview; drawBoard(); }
-      else if (showPreview) { showPreview = false; drawBoard(); }
+    if (ev.pointerType !== "mouse" || !S) return;
+    const p = boardPoint(ev);
+    if (mode === "wall" && inPlay()) {
+      const next = onBoard(p) ? snapWall(p, rotWall({ x: 0, y: 0, o: dispO }, inv(turns())).o) : null;
+      if ((next && key(next)) !== (hover && key(hover))) { hover = next; drawPreview(); }
+      svg.style.cursor = "crosshair";
       return;
     }
-    if (!canWall()) return;
-    const touch = ev.pointerType && ev.pointerType !== "mouse";
-    if (touch && touchArmed !== key(h.wall)) {      // first tap: preview only
-      touchArmed = key(h.wall); preview = h.wall; drawPreview(); return;
+    const c = cellAt(p), g = inPlay() && me().walls_left > 0 ? gapWall(p) : null;
+    if ((g && key(g)) !== (hover && key(hover))) { hover = g; drawPreview(); }
+    svg.style.cursor = (g || (c && isTarget(c))) ? "pointer" : "default";
+  });
+  svg.addEventListener("pointerleave", () => { if (hover) { hover = null; drawPreview(); } });
+  svg.addEventListener("contextmenu", (ev) => { if (mode === "wall") { ev.preventDefault(); rotate(); } });
+  svg.addEventListener("click", (ev) => {
+    if (!S) return;
+    const p = boardPoint(ev);
+    if (canPlace()) {
+      const c = cellAt(p);
+      if (c && isEntry(c)) send({ t: "place", ...c });
+      else toast("Elegí una casilla resaltada de tu primera fila.");
+      return;
     }
-    if (wallConflicts(h.wall)) { toast("Esa pared se superpone o cruza otra."); return; }
-    touchArmed = null; preview = null; drawPreview();
-    send({ t: "wall", ...h.wall });
+    if (!inPlay()) return;
+    if (mode === "wall") {
+      if (!onBoard(p)) return;
+      const w = snapWall(p, rotWall({ x: 0, y: 0, o: dispO }, inv(turns())).o);
+      if (armed && key(armed) === key(w)) confirmWall();   // second click on the same wall
+      else arm(w);
+      return;
+    }
+    const g = me().walls_left > 0 ? gapWall(p) : null;
+    if (g) { arm(g); return; }                            // click on a gap: select that wall
+    const c = cellAt(p);
+    if (!c) return;
+    if (isLegal(c)) send({ t: "move", ...c });
+    else if (isMyPawn(c) && S.preview.length) { showPreview = !showPreview; drawBoard(); }
+    else if (showPreview) { showPreview = false; drawBoard(); }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (!inPlay() || ev.target.tagName === "INPUT") return;
+    const k = ev.key.toLowerCase();
+    if (k === "r") { if (mode !== "wall") setMode("wall"); else rotate(); }
+    else if (k === "escape") setMode("pawn");
+    else if (k === "enter" && armed) confirmWall();
   });
 
   // ---------- rendering ----------
@@ -175,8 +261,50 @@
 
   function drawPreview() {
     gPrev.replaceChildren();
-    if (!preview || !S) return;
-    mk("rect", { class: "wall preview" + (wallConflicts(preview) ? " bad" : ""), rx: .5, ...wallRect(preview) }, gPrev);
+    if (!S) return;
+    if (hover && (!armed || key(hover) !== key(armed))) {
+      mk("rect", { class: "wall preview" + (wallProblem(hover) ? " bad" : ""), rx: .5, ...wallRect(hover) }, gPrev);
+    }
+    if (armed) {
+      mk("rect", { class: "wall armed" + (wallProblem(armed) ? " bad" : ""), rx: .5, ...wallRect(armed) }, gPrev);
+    }
+  }
+
+  // Toolbar under the board: Peón / Pared, Girar, Poner pared, Cancelar.
+  function drawTools() {
+    const box = $("tools");
+    if (!inPlay()) { box.hidden = true; return; }
+    box.hidden = false;
+    const left = me().walls_left;
+    const seg = (label, m, title) => {
+      const b = button(label, mode === m ? "seg on" : "seg", () => setMode(m), m === "wall" && left <= 0);
+      b.title = title; return b;
+    };
+    const row = document.createElement("div");
+    row.className = "tools-row";
+    row.append(seg("● Peón", "pawn", "Mover el peón"), seg(`▬ Pared (${left})`, "wall", "Poner una pared (tecla R)"));
+    if (mode === "wall") {
+      const shown = armed ? rotWall(armed, turns()).o : dispO;
+      row.append(button(shown === "H" ? "↻ Girar (─)" : "↻ Girar (│)", "ghost", rotate));
+    }
+    if (armed) {
+      const why = wallProblem(armed);
+      row.append(button("✓ Poner pared", "go", confirmWall, !!why || !myTurn()),
+                 button("✕", "ghost", () => setMode("pawn")));
+    }
+    const msg = document.createElement("div");
+    msg.className = "tools-msg";
+    if (mode === "wall") {
+      const why = armed && wallProblem(armed);
+      msg.textContent = why ? `✕ ${why}`
+        : armed ? (myTurn() ? "Confirmá con «Poner pared» o tocando de nuevo la pared. Podés girarla o moverla."
+                            : "Pared lista. Vas a poder confirmarla cuando sea tu turno.")
+        : "Tocá el tablero donde va la pared. Girala con el botón, la tecla R o clic derecho.";
+      msg.classList.toggle("bad", !!why);
+    } else {
+      msg.textContent = myTurn() ? "Tocá un punto blanco para mover, o elegí «Pared»." : "";
+    }
+    box.replaceChildren(row, msg);
   }
 
   function makeBar(seat) {
@@ -365,7 +493,7 @@
     if (flash) o = { title: flash.title, sub: flash.sub, passive: true };
     else if (S.phase === "waiting") {
       o = { title: "Esperando jugadores", count: `${S.waiting.length}/${S.n}`,
-            sub: S.joined ? "Compartí el link de la partida (panel de la derecha)." : S.waiting.join(", "), passive: true };
+            sub: S.joined ? "Compartí el link de la partida (está en el panel)." : S.waiting.join(", "), passive: true };
     } else if (S.phase === "placing") {
       const secs = placementSecs();
       if (canPlace()) o = { title: "Elegí tu casilla de salida", count: secs,
@@ -437,7 +565,9 @@
   }
 
   function render() {
-    drawBoard(); drawPlayers(); drawStatus(); drawActions(); drawMoves(); drawShare(); drawOverlay();
+    if (armed && !inPlay()) armed = null;
+    if (!inPlay()) mode = "pawn";
+    drawBoard(); drawPlayers(); drawStatus(); drawActions(); drawMoves(); drawShare(); drawOverlay(); drawTools();
   }
 
   function onPhaseChange(from, to) {
@@ -482,7 +612,6 @@
       const youBefore = S && S.you;
       S = m; recvAt = performance.now();
       if (S.rematch && S.rematch.id) { location.href = `/g/${S.rematch.id}`; return; }
-      if (youBefore !== S.you) preview = null;
       if (S.legal.length || S.phase !== "active") showPreview = false;
       if (prevPhase !== null && prevPhase !== S.phase) onPhaseChange(prevPhase, S.phase);
       prevPhase = S.phase;
